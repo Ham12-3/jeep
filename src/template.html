@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Ridgeback Haulage</title>
+<meta name="claude:search" content="A 3D lorry driving game. Drive a loaded flatbed along the backs of giant antlered stone beasts above a sea of clouds, climb their necks and leap to the next ridge without losing your crates. Golden-hour mountain scenery, pine forest and cinematic jump cameras. Keyboard or touch. Also: truck game, off-road stunt driving, endless runner.">
+<style>/*CSS*/</style>
+</head>
+<body>
+<canvas id="c" aria-label="Game view"></canvas>
+<div id="hud" hidden>
+  <div id="load"><div id="cargo" role="img"></div><div class="lbl" id="haul"></div></div>
+  <div id="pay"><b>£0</b><span class="lbl">earned</span></div>
+  <div id="air"><span class="lbl">Air</span><div><b id="airS">0.0</b><i>S</i> <b id="airM">0</b><i>M</i></div></div>
+  <div id="slope"><b>0°</b><span class="lbl">Climb</span></div>
+  <div id="speed"><b>0</b><span class="lbl">km/h</span><div id="bar"><i></i></div><div id="turbo"><i></i></div></div>
+  <div id="msg" role="status"><strong></strong><span></span></div>
+</div>
+<div id="touch" hidden>
+  <button data-k="left" aria-label="Steer left">◀</button><button data-k="right" aria-label="Steer right">▶</button>
+  <button data-k="brake" aria-label="Brake, or nose up in the air">Brake</button><button data-k="boost" aria-label="Turbo">Turbo</button>
+</div>
+<div id="screen">
+  <div id="card">
+    <h1>Ridgeback Haulage</h1>
+    <p id="blurb">Eight crates. One lorry. The road runs along the backs of sleeping giants.</p>
+    <dl id="stats" hidden></dl>
+    <button id="go" disabled>Loading the lorry…</button>
+    <div id="keys"><span><kbd>W</kbd><kbd>S</kbd> drive, brake</span><span><kbd>A</kbd><kbd>D</kbd> steer</span><span><kbd>Shift</kbd> turbo</span><span><kbd>Space</kbd> handbrake</span><span><kbd>W</kbd><kbd>S</kbd> tilt nose in the air</span><span><kbd>H</kbd> horn</span><span><kbd>C</kbd> camera</span><span><kbd>R</kbd> reset</span><span><kbd>M</kbd> mute</span><span><kbd>P</kbd> pause</span></div>
+  </div>
+</div>
+<script>/*JS*/</script>
+</body>
+</html>
