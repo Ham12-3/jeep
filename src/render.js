@@ -8,7 +8,7 @@ const SKY = /* glsl */`
 uniform vec3 uSun;
 vec3 skyBase(vec3 d){
   float y = max(d.y, 0.);
-  vec3 zen = vec3(.092,.205,.395), mid = vec3(.235,.43,.655), hor = vec3(.84,.79,.62);
+  vec3 zen = vec3(.125,.240,.395), mid = vec3(.285,.455,.630), hor = vec3(.84,.79,.62);
   vec3 c = mix(hor, mid, 1.-exp(-y*6.5)); c = mix(c, zen, smoothstep(.12,.85,y));
   float s = max(dot(d, uSun), 0.);
   c += vec3(1.,.62,.28)*(pow(s,5.)*.22 + pow(s,48.)*.6);
@@ -162,7 +162,7 @@ export class Renderer {
       varying vec2 vUv; uniform sampler2D tA,b0,b1,b2,b3,b4; uniform float uTime,uFade,uAsp,uFx; uniform vec2 uPx;
       vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
       void main(){ vec2 d = vUv-.5;
-        vec3 c = vec3(texture2D(tA,vUv-d*.0008*(1.+uFx*1.5)).r, texture2D(tA,vUv).g, texture2D(tA,vUv+d*.0008*(1.+uFx*1.5)).b);
+        vec3 c = vec3(texture2D(tA,vUv-d*.0004*(1.+uFx*1.5)).r, texture2D(tA,vUv).g, texture2D(tA,vUv+d*.0004*(1.+uFx*1.5)).b);
         vec3 s = (texture2D(tA,vUv+uPx*vec2(1.,0.)).rgb+texture2D(tA,vUv-uPx*vec2(1.,0.)).rgb+texture2D(tA,vUv+uPx*vec2(0.,1.)).rgb+texture2D(tA,vUv-uPx*vec2(0.,1.)).rgb)*.25; c = max(c + (c-s)*.22, 0.);
         c += (texture2D(b0,vUv).rgb+texture2D(b1,vUv).rgb+texture2D(b2,vUv).rgb+texture2D(b3,vUv).rgb+texture2D(b4,vUv).rgb)*.075;
         c = aces(c*.84); float l = dot(c, vec3(.2126,.7152,.0722));

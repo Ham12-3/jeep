@@ -32,4 +32,4 @@ Phones get on-screen buttons and drive forward automatically.
 - `src/render.js`: sky, cloud sea, dust, motion blur
 - `src/main.js`: rules, scoring, cameras
 
-Built with three.js (MIT) and the Barlow Condensed font (OFL). All models, textures and sounds are generated in code.
+Built with three.js (MIT) and the Bebas Neue and Barlow Condensed fonts (OFL). All models, textures and sounds are generated in code.

@@ -22,11 +22,11 @@ const keys = new Set(), touch = {};
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 
 // --- interface ---------------------------------------------------------------------------
-const ui = { cargo: $('#cargo'), haul: $('#haul'), pay: $('#pay b'), air: $('#air'), airS: $('#airS'), airM: $('#airM'), slope: $('#slope'), slopeN: $('#slope b'), slopeL: $('#slope .lbl'), speed: $('#speed'), speedN: $('#speed b'), bar: $('#bar i'), turbo: $('#turbo i'), msg: $('#msg'), screen: $('#screen'), go: $('#go'), stats: $('#stats'), blurb: $('#blurb') };
+const ui = { cargo: $('#cargo'), haul: $('#haul'), pay: $('#pay b'), air: $('#air'), airS: $('#airS'), airM: $('#airM'), slope: $('#slope'), slopeN: $('#slope b'), slopeL: $('#slope .lbl'), speed: $('#speed'), speedN: $('#speed b'), bar: $('#bar i'), turbo: $('#turbo i'), turboBox: $('#turbo'), left: $('#left'), unit: $('#unit'), msg: $('#msg'), screen: $('#screen'), go: $('#go'), stats: $('#stats'), blurb: $('#blurb') };
 for (let i = 0; i < FULL_LOAD; i++) ui.cargo.append(document.createElement('i'));
 const text = (el, t) => { if (el._t !== t) { el._t = t; el.textContent = t; } };
 function say(a, b = '', secs = 2.2) { ui.msg.firstElementChild.textContent = a; ui.msg.lastElementChild.textContent = b; ui.msg.classList.add('on'); G.msgT = secs; }
-function showCargo() { [...ui.cargo.children].forEach((e, i) => e.classList.toggle('on', i < G.cargo)); ui.cargo.setAttribute('aria-label', `${G.cargo} of ${FULL_LOAD} crates on board`); lorry.setCargo(G.cargo); }
+function showCargo() { [...ui.cargo.children].forEach((e, i) => e.classList.toggle('on', i < G.cargo)); ui.cargo.setAttribute('aria-label', `${G.cargo} of ${FULL_LOAD} crates on board`); lorry.setCargo(G.cargo); text(ui.left, String(G.cargo)); text(ui.unit, G.cargo === 1 ? 'crate' : 'crates'); ui.left.parentElement.classList.toggle('hot', G.cargo <= 2); }
 const plural = (n) => `${n} crate${n === 1 ? '' : 's'}`;
 
 // --- cargo ---------------------------------------------------------------------------------
@@ -69,8 +69,8 @@ function finish() {
   ui.go.textContent = 'Load up again'; ui.screen.classList.remove('off'); ui.screen.inert = false; $('#hud').hidden = true; $('#touch').hidden = true; ui.go.focus({ preventScroll: true });
 }
 function pause(on) {
-  if (on && G.state === 'drive') { G.state = 'paused'; $('h1').textContent = 'Paused'; ui.blurb.textContent = 'The giants will wait.'; ui.stats.hidden = true; ui.go.textContent = 'Carry on'; ui.screen.classList.remove('off'); ui.screen.inert = false; ui.go.focus({ preventScroll: true }); }
-  else if (!on && G.state === 'paused') { G.state = 'drive'; ui.screen.classList.add('off'); ui.screen.inert = true; ui.go.blur(); }
+  if (on && G.state === 'drive') { G.state = 'paused'; $('#hud').hidden = true; $('#touch').hidden = true; $('h1').textContent = 'Paused'; ui.blurb.textContent = 'The giants will wait.'; ui.stats.hidden = true; ui.go.textContent = 'Carry on'; ui.screen.classList.remove('off'); ui.screen.inert = false; ui.go.focus({ preventScroll: true }); }
+  else if (!on && G.state === 'paused') { G.state = 'drive'; $('#hud').hidden = false; $('#touch').hidden = !matchMedia('(pointer: coarse)').matches; ui.screen.classList.add('off'); ui.screen.inert = true; ui.go.blur(); }
 }
 function recover(cost, why) {
   if (G.respawn > 0 || G.state !== 'drive') return;
@@ -198,7 +198,7 @@ function cameras(dt) {
   if (G.state === 'title' || G.state === 'over') { const a = G.time * 0.07; const o = 0.42 * Math.sin(a); p.sub(body.pos).applyAxisAngle(v1.set(0, 1, 0), o * 0.5).add(body.pos); }
   G.slow = damp(G.slow, G.state === 'drive' ? slow : 1, 9, dt);
   cam.position.copy(p); cam.up.set(0, 1, 0); cam.lookAt(l); cam.fov = fov * (cam.aspect < 1 ? 1.22 : 1);
-  if (G.state === 'title' && cam.aspect > 1.2) cam.setViewOffset(1000, 1000, -235, 0, 1000, 1000); else cam.clearViewOffset();
+  if (G.state === 'title' && cam.aspect > 1.2) cam.setViewOffset(1000, 1000, -300, 0, 1000, 1000); else cam.clearViewOffset();
   G.trauma = Math.max(0, G.trauma - dt * 1.3); const q = (G.trauma ** 2 + (body.contacts ? clamp(body.speed / 40) ** 2 * 0.012 : 0)) * (calm ? 0.15 : 1), t = G.time * 24;
   cam.rotateX(noise2(t, 1) * 0.034 * q); cam.rotateY(noise2(t, 7) * 0.034 * q); cam.rotateZ(noise2(t, 13) * 0.04 * q - (G.shot === 'chase' ? clamp(body.steer * body.speed * 0.012, -0.03, 0.03) : 0));
   if (C.cut) { R.first = true; C.cut = false; }
@@ -207,8 +207,8 @@ function cameras(dt) {
 function hud(dt) {
   if ((G.msgT -= dt) <= 0) ui.msg.classList.remove('on');
   const deg = Math.round(Math.asin(clamp(body.fwd.y, -1, 1)) * 57.3), k = Math.round(body.speed * 3.6);
-  text(ui.slopeN, Math.abs(deg) + '°'); text(ui.slopeL, deg < 0 ? 'Drop' : 'Climb'); ui.slope.classList.toggle('hot', Math.abs(deg) >= 16); text(ui.speedN, String(k)); ui.speed.classList.toggle('hot', body.boosting);
-  ui.bar.style.transform = `scaleX(${clamp(k / 150).toFixed(3)})`; ui.turbo.style.transform = `scaleX(${body.boost.toFixed(3)})`;
+  text(ui.slopeN, Math.abs(deg) + '°'); text(ui.slopeL, deg < 0 ? 'Drop' : 'Climb'); ui.slope.classList.toggle('hot', Math.abs(deg) >= 16); text(ui.speedN, String(k)); ui.slope.classList.toggle('off', G.airHold > 0);
+  ui.bar.style.transform = `scaleX(${clamp(k / 150).toFixed(3)})`; ui.turbo.style.transform = `scaleX(${body.boost.toFixed(3)})`; ui.turboBox.classList.toggle('on', body.boosting || body.boost < 0.995);
   if (!body.contacts && body.airTime > 0.4) { G.airS = body.airTime; G.airM = body.airDist; G.airHold = 0.4; } G.airHold -= dt;
   ui.air.classList.toggle('on', G.airHold > 0); ui.air.classList.toggle('hot', G.airS > 3); text(ui.airS, G.airS.toFixed(1)); text(ui.airM, String(Math.round(G.airM)));
   G.shownPay = G.shownPay + (G.pay - G.shownPay) * Math.min(1, dt * 6); if (Math.abs(G.pay - G.shownPay) < 1) G.shownPay = G.pay; text(ui.pay, '£' + Math.round(G.shownPay).toLocaleString('en-GB'));
@@ -237,13 +237,16 @@ function tick(real) {
 }
 
 // Drop resolution a little if the machine struggles
-const perf = { t: 0, n: 0, was: 0, off: false };
+const perf = { t: 0, n: 0, was: 0, off: false, good: 0, wait: 6 };
 function adapt(ms) {
   perf.t += ms; if (++perf.n < 50) return; const avg = perf.t / perf.n; perf.t = perf.n = 0; G.ms = avg;
   if (perf.off) return;
   // lowering it did nothing, so the screen itself is slow (battery saver's 30 fps): go back to full quality
   if (perf.was && Math.abs(avg - 33.3) < 1 && avg > perf.was * 0.97) { perf.off = true; R.scale = 1; R.U.uSteps.value = 52; R.resize(innerWidth, innerHeight); return; }
   perf.was = 0;
+  // smooth again for a while: step the resolution back up, waiting longer each time it has to drop
+  if (avg < 17.6 && R.scale < 1) { if (++perf.good >= perf.wait) { perf.good = 0; perf.wait *= 2; R.scale = Math.min(1, R.scale / 0.86); if (R.scale >= 0.7) R.U.uSteps.value = 52; R.resize(innerWidth, innerHeight); } return; }
+  perf.good = 0;
   if (avg > 21.5 && R.scale > 0.5) { perf.was = avg; R.scale = Math.max(0.5, R.scale * 0.86); if (R.scale < 0.7) R.U.uSteps.value = 36; R.resize(innerWidth, innerHeight); }
 }
 let last = 0;

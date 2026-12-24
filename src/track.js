@@ -35,9 +35,10 @@ function makeHaul(i) {
     if (u < launch) return CLIMB;
     const k = u - launch, h = snout - launch;
     if (k < 26) return lerp(CLIMB, -0.72, k / 26);
-    if (k < h * 0.66) return -0.72;
-    if (k < h * 0.8) return lerp(-0.72, -0.3, (k - h * 0.66) / (h * 0.14));
-    return lerp(-0.3, -2.4, clamp((k - h * 0.8) / (h * 0.2)));
+    if (k < h * 0.6) return -0.72;
+    if (k < h * 0.7) return lerp(-0.72, -0.12, (k - h * 0.6) / (h * 0.1));   // the brow juts out...
+    if (k < h * 0.77) return -2.5;                                             // ...and hooks down to the snout
+    return lerp(-1.0, -2.6, clamp((k - h * 0.77) / (h * 0.23)));
   };
   let y = LAND;
   for (let u = 0; u < n; u++) {

@@ -3,12 +3,13 @@ import { build } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
-const font = (w) => readFileSync(`node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-${w}-normal.woff2`).toString('base64');
+const font = (name, w) => readFileSync(`node_modules/@fontsource/${name}/files/${name}-latin-${w}-normal.woff2`).toString('base64');
+const FONTS = [['Barlow Condensed', 'barlow-condensed', 500], ['Barlow Condensed', 'barlow-condensed', 600], ['Bebas Neue', 'bebas-neue', 400]];
 
 export async function bundle() {
   const r = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, legalComments: 'none' });
   const js = r.outputFiles[0].text.replaceAll('</script', '<\\/script');
-  const css = [500, 600].map((w) => `@font-face{font-family:"Barlow Condensed";font-weight:${w};src:url(data:font/woff2;base64,${font(w)}) format("woff2")}`).join('\n')
+  const css = FONTS.map(([family, file, w]) => `@font-face{font-family:"${family}";font-weight:${w};src:url(data:font/woff2;base64,${font(file, w)}) format("woff2")}`).join('\n')
     + readFileSync('src/style.css', 'utf8');
   const html = readFileSync('src/template.html', 'utf8').replace('/*CSS*/', () => css).replace('/*JS*/', () => js);
   writeFileSync('index.html', html);

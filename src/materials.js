@@ -57,17 +57,17 @@ float relief(vec3 p, vec3 n){
   vec4 a = tri(p, n, .11), b = tri(p, n, .43), c = tri(p, n, .031);
   float soil = b.b*.045 + a.b*.12 + a.r*.25 + texture2D(tNoise, vec2(p.z*.62, p.x*.085+p.y*.05)).b*.16*smoothstep(6.,11.,abs(vLat));
   float rock = bands(p, c)*.9 + c.r*2.2 + a.r*.8 + b.b*.12;
-  return mix(mix(soil, soil*.55 - ruts(vLat)*.05, road), rock, steep);
+  return mix(mix(soil, soil*.2 - ruts(vLat)*.06, road), rock, steep);
 }`;
 const EARTH = /* glsl */`
 vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){
   vec4 big = texture2D(tNoise, p.xz*.0061), mid = texture2D(tNoise, p.xz*.043), fine = texture2D(tNoise, p.xz*.37), grit = texture2D(tNoise, p.xz*1.7);
   float al = abs(vLat);
   // packed dirt road
-  vec3 dust = mix(vec3(.30,.222,.148), vec3(.47,.36,.25), fine.b*.5+mid.r*.6);
+  vec3 dust = mix(vec3(.255,.170,.104), vec3(.385,.272,.176), fine.b*.3+mid.r*.7); dust *= .9 + .22*texture2D(tNoise, vec2(vLat*.42, p.z*.018)).b;
   float r = ruts(vLat + (mid.b-.5)*.22);
   dust = mix(dust, vec3(.105,.070,.045), r*.85);
-  dust *= .80 + .35*grit.b;
+  dust *= .92 + .13*grit.b;
   // bare soil with olive and ochre patches, never a full carpet of grass
   vec3 soil = mix(vec3(.165,.115,.068), vec3(.33,.232,.135), mid.r*.65 + fine.b*.4);
   vec3 turf = mix(vec3(.078,.086,.032), vec3(.235,.195,.070), mid.b*.5 + fine.r*.55);
@@ -84,7 +84,7 @@ vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){
   float b = bands(p, lo);
   vec3 rock = mix(vec3(.185,.095,.060), vec3(.45,.250,.160), clamp(b*.75 + lo.r*.45 - .08,0.,1.));
   rock *= .66 + .38*c2.b + .24*c3.b; rock = mix(rock, rock*vec3(.62,.60,.62), smoothstep(.55,.8,c2.g)*.6);
-  rock = mix(rock, moss, smoothstep(.50,.74, n.y + c2.r*.32)*.7); rock *= mix(vec3(1.), vec3(.52,.50,.52), vTop);
+  rock = mix(rock, moss, smoothstep(.50,.74, n.y + c2.r*.32)*.7); rock *= mix(vec3(1.), vec3(.30,.33,.39), vTop);
   col = mix(mix(col, vec3(.024,.030,.018), vTop*.94), rock, s);
   ao = mix(mix(.66,1.,fine.b), mix(.62,1.,c2.r*.6+b*.5), s);
   rough = .96; return col;
@@ -94,11 +94,11 @@ vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){
 const ROCK_RELIEF = STRATA + /* glsl */`
 float ribs(vec3 p, vec4 c){ float y = p.y*1.25 + (c.r-.5)*4.; return texture2D(tNoise, vec2(y*.12, .31 + (p.x+p.z)*.004)).b*.6 + texture2D(tNoise, vec2(y*.36, .77 + (p.x-p.z)*.010)).b*.4; }
 float relief(vec3 p, vec3 n){ vec4 c = tri(p, n, .045), a = tri(p, n, .2), b = tri(p, n, .7);
-  return mix(c.r*.5 + a.r*.30 + a.b*.10 + b.b*.05, c.r*.8 + a.r*.3 + b.b*.05 + ribs(p, c)*.34, vTop); }`;
+  return mix(c.r*.6 + a.r*.12 + a.b*.05 + b.b*.04, c.r*.8 + a.r*.3 + b.b*.05 + ribs(p, c)*.34, vTop); }`;
 const ROCK = /* glsl */`
 vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){
   vec4 c = tri(p, n, .045), a = tri(p, n, .2), g = tri(p, n, .7); float b = mix(a.r, ribs(p, c), vTop);
-  vec3 col = mix(vec3(.165,.082,.047), vec3(.365,.192,.110), clamp(b*.65 + c.r*.5 - .08,0.,1.));
+  vec3 col = mix(vec3(.165,.086,.052), vec3(.345,.190,.114), clamp(b*.65 + c.r*.5 - .08,0.,1.));
   col = mix(col, col*vec3(.80,.78,.80), vTop*.6);
   col *= .78 + .24*a.b + .18*g.b; col = mix(col, col*vec3(.58,.54,.54), smoothstep(.62,.86,a.g)*.4);
   col = mix(col, vec3(.23,.155,.095), smoothstep(.72,1.,n.y)*.35);
@@ -117,25 +117,25 @@ vec3 warp(vec3 p, vec3 n){ return p + (vec3(triL(p,n,.021,3.5).r, triL(p+31.,n,.
 vec2 gCr = vec2(-1.);
 vec2 hide(vec3 p, vec3 n){ if(gCr.x<0.){ vec3 q = warp(p,n); gCr = vec2(cracks(q*vec3(.20,.23,.16)), cracks(q*vec3(.50,.56,.42)+7.)); } return gCr; }
 float relief(vec3 p, vec3 n){ float d = vTop * (1.-smoothstep(7.8,10.6,abs(vLat))); vec4 b = tri(p, n, .23), m = tri(p, n, .05); vec2 c = hide(p,n);
-  float skin = smoothstep(0.,.08+.12*m.g,c.x)*.46 + smoothstep(0.,.45,c.x)*.14 + smoothstep(0.,.07,c.y)*.13 + smoothstep(0.,.35,c.y)*.03 + b.r*.08 + b.b*.02;
-  return mix(skin, b.b*.12 + b.r*.35, d); }`;
+  float skin = smoothstep(0.,.05+.06*m.g,c.x)*.24 + smoothstep(0.,.45,c.x)*.05 + smoothstep(0.,.07,c.y)*.13 + smoothstep(0.,.35,c.y)*.03 + b.r*.08 + b.b*.02;
+  return mix(skin, b.b*.05 + b.r*.16, d); }`;
 const HIDE = /* glsl */`
 vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){
   vec2 c = hide(p, n); vec4 b = tri(p, n, .23), m = tri(p, n, .027), k = tri(p, n, .07), g = tri(p, n, .9);
-  vec3 col = mix(vec3(.230,.100,.060), vec3(.450,.222,.140), clamp(b.r*.55 + m.r*.6 - .04,0.,1.));
+  vec3 col = mix(vec3(.205,.098,.068), vec3(.395,.212,.150), clamp(b.r*.55 + m.r*.6 - .04,0.,1.));
   col *= .86 + .20*b.b + .10*g.b; col = mix(col, col*vec3(.74,.66,.62), smoothstep(.55,.9,k.r)*.4);
-  float wide = .05 + .15*smoothstep(.25,.8,k.r);
+  float wide = .045 + .065*smoothstep(.3,.8,k.r);
   vec3 moss = mix(vec3(.050,.046,.016), vec3(.150,.135,.045), b.b);
-  col = mix(col, moss, (1.-smoothstep(wide*.6, wide*3.4, c.x + (b.r-.5)*.10))*.8);           // olive halo
+  col = mix(col, moss, (1.-smoothstep(wide*.5, wide*1.9, c.x + (b.r-.5)*.08))*.62);           // olive halo
   col = mix(col, moss*.9, smoothstep(.86,1.1, m.g + n.y*.14 + (b.r-.5)*.3)*.45);
   col = mix(vec3(.020,.014,.009), col, smoothstep(wide*.25, wide*1.05, c.x));                    // deep creases
   col = mix(vec3(.040,.023,.014), col, .12+.88*smoothstep(.012, .062, c.y + (b.b-.5)*.02));       // thin cracks
   float d = vTop * (1.-smoothstep(7.4, 11.2, abs(vLat) + (m.b-.5)*3. + (b.r-.5)*3.));
-  vec3 dust = mix(vec3(.150,.080,.045), vec3(.33,.195,.112), b.r*.5 + b.b*.3 + m.r*.35 - .05);
+  vec3 dust = mix(vec3(.165,.100,.061), vec3(.285,.182,.112), b.r*.35 + b.b*.15 + m.r*.5);
   float a = abs(vLat)-1.06; dust *= 1. - .5*exp(-a*a*6.)*(.6+.5*b.b);
   dust = mix(dust, dust*.62, smoothstep(.55,.8,k.g)*.5);
   col = mix(col, dust, d);
-  ao = mix(mix(.35,1.,smoothstep(0.,.22,c.x))*mix(.7,1.,smoothstep(0.,.12,c.y)), 1., d) * mix(.42, 1., smoothstep(-.9,.1,n.y)); rough = .88; return col;
+  ao = mix(mix(.4,1.,smoothstep(0.,.09,c.x))*mix(.7,1.,smoothstep(0.,.12,c.y)), 1., d) * mix(.42, 1., smoothstep(-.9,.1,n.y)); rough = .88; return col;
 }`;
 
 const BARK_RELIEF = /* glsl */`float relief(vec3 p, vec3 n){ return tri(p*vec3(1.,.3,1.), n, .5).b*.16 + texture2D(tNoise, vec2(p.y*.21+(p.x+p.z)*.05, .3)).b*.16; }`;
@@ -176,11 +176,11 @@ export function eyeMaterial() {
     uniforms: { uOpen: { value: 0 }, uTime: shared.uTime },
     vertexShader: 'varying vec3 vP; varying vec3 vN; void main(){ vP = normalize(position); vN = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: /* glsl */`uniform float uOpen, uTime; varying vec3 vP; varying vec3 vN;
-      void main(){ vec3 p = vP; float zz = p.z + p.y*.22; float lid = uOpen*.92*pow(max(0.,1.-zz*zz*2.1),.55);
+      void main(){ vec3 p = vP; float zz = p.z + p.y*.22; float lid = uOpen*.95*pow(max(0.,1.-zz*zz*4.2),.6);
         float r = length(vec2(p.y, p.z)), q = clamp(p.y/.66,-1.,1.);
         float slit = smoothstep(-.03,.045, abs(p.z + p.y*.10) - .135*(1.-q*q));
         float rays = .93+.07*sin(atan(p.y,p.z)*46.+sin(r*30.));
-        vec3 iris = mix(vec3(1.42,.62,.23), vec3(1.10,.31,.06), smoothstep(.1,.66,r))*rays; iris = mix(iris, vec3(.20,.05,.015), smoothstep(.60,.84,r));
+        vec3 iris = mix(vec3(1.05,.40,.12), vec3(.82,.19,.030), smoothstep(.1,.66,r))*rays; iris = mix(iris, vec3(.20,.05,.015), smoothstep(.60,.84,r));
         iris = mix(vec3(.012), iris, slit);
         iris *= mix(.35,1.,smoothstep(0.,.30, lid-abs(p.y))) * mix(1.,.55,smoothstep(.0,.8,p.y));           // shade under the lids
         iris += vec3(1.3,1.2,1.05)*exp(-dot(vec2(p.y-.10,p.z+.05),vec2(p.y-.10,p.z+.05))*42.)*.55;           // soft sky glint

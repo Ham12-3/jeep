@@ -8,29 +8,44 @@ import { plankTexture, crateTexture, plateTexture, chevronTexture, paintTexture,
 import { damp } from './noise.js';
 
 // Lorry pixels carry alpha 0 so the motion blur pass can leave them sharp
-export function sharp(mat) {
-  mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;'); };
+// `dust` is how much road dirt cakes the lower half; it fades out by roof height.
+export function sharp(mat, dust = 0.42) {
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMud;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMud = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vMud;
+      float mh(vec3 p){ p = fract(p*.3183099+.1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      float mn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
+        return mix(mix(mix(mh(i),mh(i+vec3(1,0,0)),f.x),mix(mh(i+vec3(0,1,0)),mh(i+vec3(1,1,0)),f.x),f.y),mix(mix(mh(i+vec3(0,0,1)),mh(i+vec3(1,0,1)),f.x),mix(mh(i+vec3(0,1,1)),mh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      { float m = mn(vMud*3.1)*.55 + mn(vMud*9.)*.3 + mn(vMud*31.)*.15, h = smoothstep(2.9, .35, vMud.y);
+        float d = clamp(smoothstep(.72 - h*.72, 1.05 - h*.5, m + .12), 0., 1.) * ${dust.toFixed(2)};
+        diffuseColor.rgb = mix(diffuseColor.rgb*(1. - .25*d), vec3(.190,.138,.096)*(.65+.5*m), d); roughnessFactor = mix(roughnessFactor, .97, d); }`)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;');
+  };
+  mat.customProgramCacheKey = () => 'lorry' + dust.toFixed(2);
   return mat;
 }
-const std = (o) => sharp(new THREE.MeshStandardMaterial(o));
+const std = (o, dust) => sharp(new THREE.MeshStandardMaterial(o), dust);
 
 export function createLorry() {
   const planks = plankTexture();
   const M = {
     teal: sharp(new THREE.MeshPhysicalMaterial({ map: paintTexture('#155a63', 0.9), roughness: 0.6, clearcoat: 0.25, clearcoatRoughness: 0.45 })),
     cream: std({ map: paintTexture('#d3c6a6', 0.95), roughness: 0.65 }),
+    rim: std({ map: paintTexture('#a89c84', 1), roughness: 0.75, side: THREE.DoubleSide }),
     red: std({ map: paintTexture('#6d2118', 0.9), roughness: 0.75 }),
     dark: std({ map: paintTexture('#211f1d', 0.5), roughness: 0.8, metalness: 0.15 }),
     steel: std({ map: paintTexture('#5d5955', 0.75), roughness: 0.62, metalness: 0.55 }),
     chrome: std({ color: '#cfd2d4', roughness: 0.16, metalness: 1 }),
-    rubber: std({ map: paintTexture('#1b1917', 0.55), roughness: 0.97 }),
-    glass: std({ color: '#0b1216', roughness: 0.08, metalness: 0.5 }),
+    rubber: std({ map: paintTexture('#1b1917', 0.55), roughness: 0.97 }, 0.2),
+    glass: std({ color: '#0b1216', roughness: 0.08, metalness: 0.5 }, 0.14),
     wood: std({ map: planks, color: '#e6e0d6', roughness: 0.92 }),
-    crate: std({ map: crateTexture(planks), color: '#ffffff', roughness: 0.92 }),
-    plate: std({ map: plateTexture(true), roughness: 0.5 }),
+    crate: std({ map: crateTexture(planks), color: '#ffffff', roughness: 0.92 }, 0.12),
+    plate: std({ map: plateTexture(true), color: '#d8c9a4', roughness: 0.7 }, 0.12),
     plateF: std({ map: plateTexture(false), roughness: 0.5 }),
     chevron: std({ map: chevronTexture(), color: '#b9b0a4', roughness: 0.7 }),
-    sign: std({ map: signTexture(), roughness: 0.55 }),
+    sign: std({ map: signTexture(), color: '#a89c8c', roughness: 0.75 }, 0.25),
     strap: std({ color: '#a85a1c', roughness: 0.9 }),
     tail: std({ color: '#3b0503', emissive: '#ff1c08', emissiveIntensity: 3.2, roughness: 0.4 }),
     amber: std({ color: '#5a2a04', emissive: '#ff8a1a', emissiveIntensity: 3, roughness: 0.4 }),
@@ -143,7 +158,7 @@ export function createLorry() {
 
   // Cargo: six crates on the deck and two on top, each one can be lost
   const crateGeo = box(0.98, 0.82, 0.98, 0.025);
-  const crates = [], crateTones = ['#e8dfd2', '#cbc2b4', '#dfcaa8', '#b1a99d'].map((c) => { const m = sharp(M.crate.clone()); m.color.set(c); return m; });
+  const crates = [], crateTones = ['#e8dfd2', '#cbc2b4', '#dfcaa8', '#b1a99d'].map((c) => { const m = sharp(M.crate.clone(), 0.12); m.color.set(c); return m; });
   for (const [x, y, z, a] of [[-0.55, 0, 3.05, 0.03], [0.55, 0, 3.02, -0.05], [-0.56, 0, 1.85, -0.04], [0.54, 0, 1.9, 0.02], [-0.54, 0, 0.62, 0.02], [0.55, 0, 0.66, -0.03], [-0.5, 1, 1.2, 0.09], [0.52, 1, 1.28, -0.1]]) {
     const c = new THREE.Group(), m = new THREE.Mesh(crateGeo, crateTones[crates.length % 4]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; c.add(m);
     c.position.set(x, 1.7 + y * 0.83, z); c.rotation.y = a; c.userData.home = c.position.clone(); c.userData.vy = 0; body.add(c); crates.push(c);
@@ -158,7 +173,7 @@ export function createLorry() {
   const rim = rimGeometry();
   const wheels = WHEELS.map((w, i) => {
     const hub = new THREE.Group(), spin = new THREE.Group(); hub.add(spin);
-    const t = new THREE.Mesh(tyre, M.rubber), r = new THREE.Mesh(rim, M.cream);
+    const t = new THREE.Mesh(tyre, M.rubber), r = new THREE.Mesh(rim, M.rim);
     t.castShadow = true; t.receiveShadow = r.receiveShadow = true; t.frustumCulled = r.frustumCulled = false;
     if (w.x > 0) hub.scale.x = 1; else r.rotation.y = Math.PI;
     spin.add(t, r); root.add(hub); hub.userData.i = i;

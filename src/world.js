@@ -27,7 +27,7 @@ function conifer(whorls, perWhorl, seg, seed, full = 1) {
         for (const s of [-1, 1]) {
           P.push(ca * d - sa * wd * s * Math.cos(roll), y + yj + dy + Math.sin(roll) * wd * s - Math.abs(s) * wd * 0.12, sa * d + ca * wd * s * Math.cos(roll));
           const nx = ca * 0.9, nz = sa * 0.9, ny = 0.62, nl = Math.hypot(nx, ny, nz); N.push(nx / nl, ny / nl, nz / nl);
-          U.push(f, s * 0.5 + 0.5); { const v = lerp(0.22, 1.3, f * f) * lerp(0.6, 1.1, t); C.push(v * lerp(0.95, 1.28, f), v, v * lerp(1, 0.66, f)); }
+          U.push(f, s * 0.5 + 0.5); { const v = lerp(0.24, 1.95, f * f) * lerp(0.62, 1.12, t); C.push(v * lerp(0.95, 1.2, f), v, v * lerp(1.05, 0.72, f)); }
         }
         if (k < seg) { const o = base + k * 2; I.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
       }
@@ -36,10 +36,10 @@ function conifer(whorls, perWhorl, seg, seed, full = 1) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
   // trunk plus a dark core; mapped onto the solid stem of the branch texture
-  const trunk = new THREE.CylinderGeometry(0.004, 0.016, 1.06, 6, 1, true); trunk.translate(0, 0.47, 0);
+  const trunk = new THREE.CylinderGeometry(0.004, 0.016, 1.06, whorls > 20 ? 6 : 3, 1, true); trunk.translate(0, 0.47, 0);
   const tu = trunk.attributes.uv; for (let i = 0; i < tu.count; i++) tu.setXY(i, 0.2 + tu.getY(i) * 0.1, 0.5); trunk.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(tu.count * 3).fill(0.8), 3));
   // opaque heart of the tree, so no sky shows through the middle
-  const core = new THREE.ConeGeometry(0.058, 0.78, 7, 5, true); core.translate(0, 0.51, 0); { const cp = core.attributes.position, cu = core.attributes.uv; for (let i = 0; i < cp.count; i++) { const j = 0.6 + r() * 0.8; cp.setX(i, cp.getX(i) * j); cp.setZ(i, cp.getZ(i) * j); cu.setXY(i, 0.2 + r() * 0.1, 0.5); } }
+  const core = new THREE.ConeGeometry(0.058, 0.78, whorls > 20 ? 7 : 4, whorls > 20 ? 5 : 1, true); core.translate(0, 0.51, 0); { const cp = core.attributes.position, cu = core.attributes.uv; for (let i = 0; i < cp.count; i++) { const j = 0.6 + r() * 0.8; cp.setX(i, cp.getX(i) * j); cp.setZ(i, cp.getZ(i) * j); cu.setXY(i, 0.2 + r() * 0.1, 0.5); } }
   core.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(core.attributes.position.count * 3).map((_, i) => [0.16, 0.24, 0.16][i % 3]), 3));
   return mergeGeometries([g, trunk, core]);
 }
@@ -90,6 +90,7 @@ function horn(points, r0, r1, seg = 26, rad = 9) {
   }
   g.computeVertexNormals(); return plain(g);
 }
+const hornShape = () => { const V = (x, y, z) => new THREE.Vector3(x, y, z); return horn([V(-0.03, -0.12, 0), V(0.02, 0.3, 0.02), V(0.13, 0.66, 0.01), V(0.31, 1, -0.03)], 0.088, 0.003, 22, 9); };
 function antlerShape(seed) {                              // grows up and outwards along +x, about 1 unit tall
   const r = rng(seed), V = (x, y, z) => new THREE.Vector3(x, y, z), list = [];
   const beam = [V(0, -0.06, 0), V(0.13, 0.14, 0.0), V(0.33, 0.36, -0.03), V(0.40, 0.62, -0.07), V(0.30, 0.86, -0.1), V(0.22, 1.06, -0.08)];
@@ -116,17 +117,17 @@ function loft(section, s0, s1, ds, xOf, zOf, detail) {
       if (n >= 0) y = b.top - b.ry + b.ry * superCos(n);
       else {
         // belly is rounder and deeper; the head gets a jaw that juts below the brow
-        const jaw = k > 0 ? smooth(0.12, 0.55, k) * (1 - smooth(0.9, 1, k)) : 0;
-        y = b.top - b.ry + b.ry * n * (1.05 + jaw * 0.55); x *= 1 - 0.2 * n * n * (k > 0 ? 1 : 0.5);
+        const jaw = k > 0 ? smooth(0.04, 0.42, k) * (1 - smooth(0.92, 1, k)) : 0;
+        y = b.top - b.ry + b.ry * n * (1.05 + jaw * 1.75); x *= 1 - 0.2 * n * n * (k > 0 ? 1 : 0.5);
       }
       const side = Math.abs(x) / Math.max(b.rx, 0.1), off = 1 - smooth(8.4, 5.6, Math.abs(x)) * (n > 0 ? 1 : 0);
-      let push = (fbm(a * 2.2 + 9, s / 19, 2) * 1.3 + ridged(a * 1.5, s / 23, 2) * 0.5 - 0.3) * off * clamp(b.rx / 9);
+      let push = (fbm(a * 1.6 + 9, s / 26, 2) * 0.9 + ridged(a * 1.5, s / 31, 2) * 0.25 - 0.15) * off * clamp(b.rx / 9);
       { const f = -0.12 + 0.34 * noise2(s / 26, 5.5) - 0.3 * clamp(k + 0.2), g2 = -0.62 + 0.3 * noise2(s / 19, 9.1);      // long folds of skin down the neck and jowl
         const d1 = (n - f) / 0.075, d2 = (n - g2) / 0.08, w = clamp(b.rx / 9) * (1 - smooth(0.45, 0.7, k)); push += w * (1.5 * Math.exp(-(d1 - 1.9) * (d1 - 1.9) * 0.5) - 1.9 * Math.exp(-d1 * d1) + 0.9 * Math.exp(-(d2 - 1.9) * (d2 - 1.9) * 0.5) - 1.2 * Math.exp(-d2 * d2)); }
       if (k > 0.05 && k < 0.98) {
-        push += 4.6 * Math.exp(-Math.pow((k - 0.47) / 0.09, 2) - Math.pow((n - 0.62) / 0.24, 2)) * off;       // brow ridge
-        push -= 2.7 * Math.exp(-Math.pow((k - 0.555) / 0.075, 2) - Math.pow((n - 0.18) / 0.26, 2));             // eye socket
-        push -= 1.0 * Math.exp(-Math.pow((n + 0.42) / 0.07, 2)) * smooth(0.5, 0.64, k) * clamp(b.rx / 6);        // mouth line
+        push += 3.4 * Math.exp(-Math.pow((k - 0.62) / 0.085, 2) - Math.pow((n - 0.66) / 0.2, 2)) * off;       // brow ridge
+        push -= 3.0 * Math.exp(-Math.pow((k - 0.665) / 0.07, 2) - Math.pow((n - 0.05) / 0.3, 2));             // eye socket
+        push -= 1.0 * Math.exp(-Math.pow((n + 0.62) / 0.06, 2)) * smooth(0.5, 0.64, k) * clamp(b.rx / 6);        // mouth line
         push -= 0.9 * Math.exp(-Math.pow((k - 0.93) / 0.022, 2) - Math.pow((n - 0.3) / 0.18, 2));               // nostril
         push += 1.0 * Math.exp(-Math.pow((k - 0.3) / 0.12, 2) - Math.pow((n + 0.1) / 0.4, 2));                   // cheek
       }
@@ -145,9 +146,9 @@ function loft(section, s0, s1, ds, xOf, zOf, detail) {
 export class World {
   constructor(scene, mats) {
     this.scene = scene; this.M = mats; this.chunks = new Map(); this.giants = new Map(); this.queue = []; this.colliders = [];
-    this.treeHi = [1, 2, 3].map((s) => conifer(34, 8, 2, s)); this.treeMid = conifer(26, 6, 1, 6, 1.1); this.treeLo = conifer(12, 5, 1, 4, 1.35); this.pebbles = [rockShape(4, 0.7, 1), rockShape(6, 0.8, 1)];
+    this.treeHi = [1, 2, 3].map((s) => conifer(34, 8, 2, s)); this.treeMid = conifer(26, 6, 1, 6, 1.1); this.treeLo = conifer(12, 5, 1, 4, 1.35); this.treeFar = conifer(8, 4, 1, 4, 1.9); this.pebbles = [rockShape(4, 0.7, 1), rockShape(6, 0.8, 1)];
     this.rocks = [rockShape(1, 0.82), rockShape(2, 0.95), rockShape(3, 0.74)]; this.spires = [spireShape(1), spireShape(5), spireShape(8)];
-    this.grass = grassClump(3); this.antler = antlerShape(2);
+    this.grass = grassClump(3); this.antler = antlerShape(2); this.horn = hornShape();
     this.antlerL = this.antler.clone().scale(-1, 1, 1); { const ix = this.antlerL.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } }
     this.distant = this.makeDistantGiant();
     this.lats = [];                                       // fine columns near the road, coarse on the flanks
@@ -240,7 +241,7 @@ export class World {
     for (const side of [-1, 1]) { antler(side, h.launch - 9, 9.4, 0.8, 35, -0.18, 0.1, -0.16); antler(side, h.launch + 17, 9.4, 1.0, 21, -0.7, 0.5, -0.5); }
     // spikes along both edges of the neck
     const sp = []; for (let s = h.climb + 6; s < h.launch - 14; s += 9.5) for (const side of [-1, 1]) { const b = beastSection(h, s), lat = side * b.rx * (0.78 + r() * 0.08); sp.push([roadX(s) + lat, beastHeight(s, lat) - 0.5, local(s) + r() * 2, 0.55 + r() * 0.45, 4.5 + r() * 5.5, side]); }
-    const spikes = this.inst(this.spires[1], M.rock, sp.length); sp.forEach((t, i) => set(spikes, i, t[0], t[1], t[2], 0.25 + r() * 0.2, t[5] > 0 ? 0 : Math.PI, -0.3, t[3], t[4], t[3])); spikes.computeBoundingSphere(); group.add(spikes);
+    const spikes = this.inst(this.horn, M.antler, sp.length); sp.forEach((t, i) => set(spikes, i, t[0], t[1], t[2], 0.25 + r() * 0.25, (t[5] > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.9, -0.12 - r() * 0.3, t[4], t[4], t[4])); spikes.computeBoundingSphere(); group.add(spikes);
     // loose stones on the dirt of the neck
     const st = this.inst(this.rocks[0], M.rock, 90); for (let i = 0; i < 90; i++) { const s = lerp(h.climb + 4, h.launch + 6, r()), lat = (r() < 0.5 ? -1 : 1) * (3 + r() * 6.4), z = 0.08 + Math.pow(r(), 4) * 0.62; set(st, i, roadX(s) + lat, beastHeight(s, lat) + z * 0.1, local(s), 0.5, r() * 6, 0, z, z, z); } st.computeBoundingSphere(); group.add(st);
     // hanging moss
@@ -255,14 +256,14 @@ export class World {
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); mg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); mg.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); mg.setAttribute('aSway', new THREE.Float32BufferAttribute(W, 1));
     const moss = new THREE.Mesh(mg, M.moss); moss.castShadow = true; moss.receiveShadow = true; group.add(moss);
     // eyes
-    const eye = eyeMaterial(), es = lerp(h.launch, h.snout, 0.555), eb = beastSection(h, es);
-    for (const side of [-1, 1]) { const m = new THREE.Mesh(new THREE.SphereGeometry(2.5, 48, 32), eye); m.position.set(roadX(es) + side * (eb.rx - 3.0), eb.top - eb.ry * 0.86, local(es)); m.rotation.y = side * -0.18; group.add(m); }
+    const eye = eyeMaterial(), es = lerp(h.launch, h.snout, 0.665), eb = beastSection(h, es);
+    for (const side of [-1, 1]) { const m = new THREE.Mesh(new THREE.SphereGeometry(2.5, 48, 32), eye); m.position.set(roadX(es) + side * (eb.rx - 3.0), eb.top - eb.ry * 0.95, local(es)); m.rotation.y = side * -0.18; group.add(m); }
     // spires waiting under the road
     const spires = h.spires.map((p, i) => { const m = new THREE.Mesh(this.spires[i % 3], M.rock); p.x = roadX(p.s) + p.lat; p.y = ridgeHeight(p.s, p.lat); m.position.set(p.x, p.y - p.h - 6, local(p.s)); m.rotation.set(0, p.lat > 0 ? 0.3 : Math.PI - 0.3, 0); m.scale.set(p.r, p.h, p.r); m.castShadow = m.receiveShadow = true; m.visible = false; group.add(m); return m; });
     // pickups
     const crates = h.crates.map((c) => { c.x = roadX(c.s) + c.lat; c.y = ridgeHeight(c.s, c.lat); return c; });
     this.scene.add(group);
-    const far = this.buildFar(h, r);
+    const far = this.buildFar(h, rng(h.i * 31 + 7));
     return { h, group, eye, spires, crates, far, open: 0 };
   }
 
@@ -284,8 +285,8 @@ export class World {
       for (let i = 0; i <= B; i++) for (let j = 0; j <= A; j++) { const a = j / A * 6.28318, d = Math.pow(i / B, 1.1) * R; const x = Math.cos(a) * d, z = Math.sin(a) * d; P.push(x, hAt(x, z), z); if (i < B && j < A) { const o = i * (A + 1) + j; I.push(o, o + 1, o + A + 1, o + 1, o + A + 2, o + A + 1); } }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setIndex(I); geo.computeVertexNormals(); plain(geo); geo.attributes.aTop.array.fill(1);
       const m = new THREE.Mesh(geo, this.M.earth); const X = roadX(s) + lat; m.position.set(X, 0, -s); g.add(m);
-      const main = R === 160, list = []; for (let k = 0; k < (LITE ? 1800 : main ? 13000 : 5000); k++) { const a = r() * 6.28, d = Math.sqrt(r()) * R * 0.85, x = Math.cos(a) * d, z = Math.sin(a) * d, y = hAt(x, z); const st = Math.hypot(hAt(x + 2, z) - y, hAt(x, z + 2) - y) / 2; if (y < CLOUD_Y - 8 || st > (main ? 3.4 : 2.3) || noise2(x / 34 + seed, z / 34) < (main ? -0.8 : -0.62)) continue; list.push([x, y - 1.2, z, 8 + r() * 8, r()]); }
-      const t = this.inst(this.treeLo, this.M.tree, list.length, false); t.receiveShadow = false; list.forEach((k, i) => { set(t, i, X + k[0], k[1], -s + k[2], 0, k[4] * 6, 0, k[3] * 1.2, k[3], k[3] * 1.2); const v = 0.6 + k[4] * 0.5; t.setColorAt(i, col.setRGB(v, v, v * 0.92)); }); t.computeBoundingSphere(); g.add(t);
+      const main = R === 160, list = []; for (let k = 0; k < (LITE ? 1800 : main ? 17000 : 4000); k++) { const a = r() * 6.28, d = Math.sqrt(r()) * R * 0.85, x = Math.cos(a) * d, z = Math.sin(a) * d, y = hAt(x, z); const st = Math.hypot(hAt(x + 2, z) - y, hAt(x, z + 2) - y) / 2; if (y < CLOUD_Y - 8 || st > (main ? 4.6 : 2.3) || noise2(x / 34 + seed, z / 34) < (main ? -0.93 : -0.62) || (main && r() > 0.25 + st * 0.36)) continue; list.push([x, y - 1.2, z, 8 + r() * 8, r()]); }
+      const t = this.inst(this.treeFar, this.M.tree, list.length, false); t.receiveShadow = false; list.forEach((k, i) => { set(t, i, X + k[0], k[1], -s + k[2], 0, k[4] * 6, 0, k[3] * 1.2, k[3], k[3] * 1.2); const v = 0.6 + k[4] * 0.5; t.setColorAt(i, col.setRGB(v, v, v * 0.92)); }); t.computeBoundingSphere(); g.add(t);
     }
     for (let k = 0; k < 4; k++) {
       const s = h.start + h.len * (0.16 + k * 0.25 + r() * 0.1), side = k % 2 ? 1 : -1, lat = side * (150 + r() * 260), n = new THREE.Group();
