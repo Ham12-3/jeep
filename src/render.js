@@ -16,13 +16,36 @@ vec3 skyBase(vec3 d){
 }`;
 const FULL = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 
+// Quality ladder, best first: resolution, cloud steps, contact-shading samples, blur samples, reach of scenery detail, shadows every n frames
+const LEVELS = [[1, 52, 10, 12, 1, 1], [0.86, 52, 10, 12, 1, 1], [0.74, 44, 8, 10, 0.85, 1], [0.62, 36, 6, 8, 0.7, 1], [0.52, 30, 5, 6, 0.55, 2], [0.42, 24, 4, 5, 0.42, 2]];
+export const LOWEST = LEVELS.length - 1;
+
+// Some browsers' graphics (seen in iPhone Safari) answer "in shadow" to every built-in depth comparison. Ask one
+// question with a known answer: is .5 in front of an empty shadow map? If that fails, shadows compare depths by hand.
+function depthCompareWorks(r) {
+  if (location.hash === '#plain-shadows') return false;
+  const dt = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); dt.compareFunction = THREE.LessEqualCompare; dt.minFilter = dt.magFilter = THREE.LinearFilter;
+  const a = new THREE.WebGLRenderTarget(4, 4, { depthTexture: dt }), b = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }), px = new Uint8Array(4), s = new THREE.Scene(), c = new THREE.Camera();
+  const m = new THREE.ShaderMaterial({ uniforms: { t: { value: dt } }, vertexShader: FULL, fragmentShader: 'uniform highp sampler2DShadow t; void main(){ gl_FragColor = vec4(texture(t, vec3(.5,.5,.5)),0.,0.,1.); }', depthTest: false, depthWrite: false });
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; s.add(q);
+  r.setRenderTarget(a); r.clear(); r.setRenderTarget(b); r.render(s, c); r.readRenderTargetPixels(b, 0, 0, 1, 1, px); r.setRenderTarget(null); for (const o of [a, b, dt, m, q.geometry]) o.dispose();
+  return px[0] > 200;
+}
+function plainShadows() {
+  const k = 'shadowmap_pars_fragment', src = THREE.ShaderChunk[k], from = src.indexOf('float depth = textureLod( shadowMap, shadowCoord.xy, 0.0 ).r;'), to = src.indexOf('#endif', from); if (from < 0 || to < 0) return;
+  THREE.ShaderChunk[k] = src.slice(0, from) + `float phi = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ); shadow = 0.;
+    for ( int i = 0; i < 5; i ++ ) { float a = phi + float( i ) * 2.3999632; shadow += step( shadowCoord.z, textureLod( shadowMap, shadowCoord.xy + vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + .5 ) / 5. ) * shadowRadius / shadowMapSize, 0. ).r ) * .2; }
+    ` + src.slice(to + 6);
+}
+
 export class Renderer {
   constructor(canvas) {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.autoClear = false; r.info.autoReset = false;
+    this.compare = depthCompareWorks(r); if (!this.compare) { r.shadowMap.type = THREE.BasicShadowMap; plainShadows(); }
     this.scene = new THREE.Scene(); this.fx = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.4, 7000);
-    this.scale = 1; this.quality = 1; this.time = 0; this.blur = 1;
+    this.scale = 1; this.level = 0; this.reach = 1; this.shadowEvery = 1; this.n = 0; this.time = 0; this.blur = 1;
     this.prevVP = new THREE.Matrix4(); this.vp = new THREE.Matrix4(); this.first = true;
 
     const sun = this.sun = new THREE.DirectionalLight('#ffbf86', 8.6); sun.castShadow = true; sun.shadow.mapSize.set(LITE ? 2048 : 4096, LITE ? 2048 : 4096);
@@ -97,10 +120,10 @@ export class Renderer {
     this.rt0 = half({ depthBuffer: true, samples: 4 }); this.rt0.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     this.rt1 = half(); this.rt2 = half(); this.bloom = [0, 1, 2, 3, 4].map(() => [half(), half()]);
     const pass = (uniforms, fragmentShader) => new THREE.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false });
-    const U = this.U = { tColor: { value: this.rt0.texture }, tDepth: { value: this.rt0.depthTexture }, tNoise: shared.tNoise, uTime: shared.uTime, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSun: { value: SUN }, uPrev: { value: this.prevVP }, uSteps: { value: 52 }, uPr: { value: new THREE.Vector2(1, 1) } };
+    const U = this.U = { tColor: { value: this.rt0.texture }, tDepth: { value: this.rt0.depthTexture }, tNoise: shared.tNoise, uTime: shared.uTime, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSun: { value: SUN }, uPrev: { value: this.prevVP }, uSteps: { value: 52 }, uAO: { value: 10 }, uPr: { value: new THREE.Vector2(1, 1) } };
 
     this.clouds = pass(U, /* glsl */`
-      varying vec2 vUv; uniform sampler2D tColor, tNoise; uniform highp sampler2D tDepth; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime; uniform int uSteps; uniform vec2 uPr; ${SKY}
+      varying vec2 vUv; uniform sampler2D tColor, tNoise; uniform highp sampler2D tDepth; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime; uniform int uSteps, uAO; uniform vec2 uPr; ${SKY}
       vec3 at(vec2 u){ vec4 q = uInv*vec4(u*2.-1., texture2D(tDepth,u).r*2.-1., 1.); return q.xyz/q.w; }
       float H(vec2 p, float l){
         vec2 w = vec2(uTime*1.3, uTime*.5);
@@ -112,8 +135,8 @@ export class Renderer {
         vec3 col = src.rgb; float jit = fract(sin(dot(gl_FragCoord.xy, vec2(39.346,11.135)))*43758.5453);
         if(ts<170.){   // contact shading so wheels, rocks and trunks sit in the ground
           vec3 N = normalize(cross(dFdx(wp), dFdy(wp))); N *= sign(dot(N, uCam-wp)); float o = 0.;
-          for(int i=0;i<10;i++){ float a = (float(i)+jit)*2.399, rr = 2.3*sqrt((float(i)+.6)/10.); vec3 v = at(vUv + vec2(cos(a),sin(a))*rr*uPr/ts) - wp; float l = length(v)+1e-4; o += max(0., dot(N,v)/l - .1)*smoothstep(3.6,.6,l); }
-          col *= mix(1., clamp(1.-o*.17,.28,1.), smoothstep(170.,90.,ts)); }
+          for(int i=0;i<uAO;i++){ float a = (float(i)+jit)*2.399, rr = 2.3*sqrt((float(i)+.6)/float(uAO)); vec3 v = at(vUv + vec2(cos(a),sin(a))*rr*uPr/ts) - wp; float l = length(v)+1e-4; o += max(0., dot(N,v)/l - .1)*smoothstep(3.6,.6,l); }
+          col *= mix(1., clamp(1.-o*1.7/float(uAO),.28,1.), smoothstep(170.,90.,ts)); }
         vec3 hd = normalize(vec3(rd.x, max(rd.y,.0)*.4+.015, rd.z)); vec3 haze = skyBase(hd); haze = mix(haze, vec3(.46,.58,.72), .55);
         if(z<1.){ float f = 1.-exp(-ts*.00030 - max(0.,ts-350.)*.00046); f *= mix(1., .7, smoothstep(0.,120.,wp.y)); col = mix(col, haze, clamp(f,0.,.94)); }
         // cloud sea
@@ -143,14 +166,14 @@ export class Renderer {
         }
         gl_FragColor = vec4(col, src.a); }`);
 
-    this.motion = pass({ tA: { value: this.rt1.texture }, tMask: { value: this.rt0.texture }, tDepth: U.tDepth, uInv: U.uInv, uPrev: U.uPrev, uK: { value: 0.5 } }, /* glsl */`
-      varying vec2 vUv; uniform sampler2D tA, tMask; uniform highp sampler2D tDepth; uniform mat4 uInv, uPrev; uniform float uK;
+    this.motion = pass({ tA: { value: this.rt1.texture }, tMask: { value: this.rt0.texture }, tDepth: U.tDepth, uInv: U.uInv, uPrev: U.uPrev, uK: { value: 0.5 }, uN: { value: 12 } }, /* glsl */`
+      varying vec2 vUv; uniform sampler2D tA, tMask; uniform highp sampler2D tDepth; uniform mat4 uInv, uPrev; uniform float uK; uniform int uN;
       void main(){ vec4 c = texture2D(tA, vUv); float m = texture2D(tMask, vUv).a; float z = texture2D(tDepth, vUv).r;
         vec4 q = uInv*vec4(vUv*2.-1., z*2.-1., 1.); q /= q.w; vec4 p = uPrev*q; vec2 v = (vUv - (p.xy/p.w*.5+.5))*uK; if(p.w<=0.) v = vec2(0.);
         float l = length(v); v *= min(1., .055/max(l,1e-5));
         if(m<.5 || l<.0004){ gl_FragColor = vec4(c.rgb,1.); return; }
         float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)))*43758.5453)-.5; vec3 s = c.rgb; float w = 1.;
-        for(int i=0;i<12;i++){ float k = (float(i)+j+.5)/12.-.5; vec2 u = vUv+v*k; float mm = step(.5, texture2D(tMask,u).a)*step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.); s += min(texture2D(tA,u).rgb,vec3(8.))*mm; w += mm; }
+        for(int i=0;i<uN;i++){ float k = (float(i)+j+.5)/float(uN)-.5; vec2 u = vUv+v*k; float mm = step(.5, texture2D(tMask,u).a)*step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.); s += min(texture2D(tA,u).rgb,vec3(8.))*mm; w += mm; }
         gl_FragColor = vec4(s/w,1.); }`);
     this.bright = pass({ tA: { value: null }, uPx: { value: new THREE.Vector2() }, uTh: { value: 1 } }, /* glsl */`
       varying vec2 vUv; uniform sampler2D tA; uniform vec2 uPx; uniform float uTh;
@@ -181,8 +204,8 @@ export class Renderer {
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, depthTest: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       uniforms: { tPuff: { value: puffTexture() }, tDepth: { value: this.rt0.depthTexture }, uRes: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, tSh: { value: null }, uSh: { value: new THREE.Matrix4() } },
-      vertexShader: `uniform highp sampler2DShadow tSh; uniform mat4 uSh; attribute vec4 aP, aC; attribute float aR; varying vec2 vU; varying vec4 vC; varying float vZ; varying float vS;
-        void main(){ vec4 v = viewMatrix*vec4(aP.xyz,1.); float c = cos(aR), s = sin(aR); vec2 q = mat2(c,s,-s,c)*position.xy; v.xy += q*aP.w; vU = position.xy*.5+.5; vC = aC; vec4 q4 = uSh*vec4(aP.xyz+vec3(0.,.4,0.),1.); vec3 sc = q4.xyz/q4.w; float li = 0.; for(int i=0;i<4;i++){ vec2 o = vec2(float(i&1)*2.-1., float(i>>1)*2.-1.)*aP.w*.0032; li += texture(tSh, vec3(sc.xy+o, sc.z-.001)); } if(sc.x<0.||sc.x>1.||sc.y<0.||sc.y>1.) li = 4.; vC.rgb *= mix(vec3(.20,.23,.29), vec3(1.06,1.,.94), li*.25); vZ = -v.z; vS = aP.w; gl_Position = projectionMatrix*v; }`,
+      vertexShader: `uniform highp ${this.compare ? 'sampler2DShadow' : 'sampler2D'} tSh; uniform mat4 uSh; attribute vec4 aP, aC; attribute float aR; varying vec2 vU; varying vec4 vC; varying float vZ; varying float vS;
+        void main(){ vec4 v = viewMatrix*vec4(aP.xyz,1.); float c = cos(aR), s = sin(aR); vec2 q = mat2(c,s,-s,c)*position.xy; v.xy += q*aP.w; vU = position.xy*.5+.5; vC = aC; vec4 q4 = uSh*vec4(aP.xyz+vec3(0.,.4,0.),1.); vec3 sc = q4.xyz/q4.w; float li = 0.; for(int i=0;i<4;i++){ vec2 o = vec2(float(i&1)*2.-1., float(i>>1)*2.-1.)*aP.w*.0032; li += ${this.compare ? 'texture(tSh, vec3(sc.xy+o, sc.z-.001))' : 'step(sc.z-.001, textureLod(tSh, sc.xy+o, 0.).r)'}; } if(sc.x<0.||sc.x>1.||sc.y<0.||sc.y>1.) li = 4.; vC.rgb *= mix(vec3(.20,.23,.29), vec3(1.06,1.,.94), li*.25); vZ = -v.z; vS = aP.w; gl_Position = projectionMatrix*v; }`,
       fragmentShader: `uniform sampler2D tPuff; uniform highp sampler2D tDepth; uniform vec2 uRes, uNF; varying vec2 vU; varying vec4 vC; varying float vZ, vS;
         void main(){ vec4 p = texture2D(tPuff, vU); float z = texture2D(tDepth, gl_FragCoord.xy/uRes).r*2.-1.; float sd = 2.*uNF.x*uNF.y/(uNF.y+uNF.x-z*(uNF.y-uNF.x));
           float f = clamp((sd-vZ)/(vS*.6+.02),0.,1.)*smoothstep(1.2,4.5,vZ+step(vS,.3)*5.); float a = p.a*vC.a*f; vec3 c = vC.rgb*mix(.55,1.35,p.r); gl_FragColor = vec4(c*a, a); }`,
@@ -204,8 +227,13 @@ export class Renderer {
     this.dustGeo.instanceCount = n; this.dA.needsUpdate = this.dB.needsUpdate = this.dR.needsUpdate = true;
   }
 
+  setLevel(l) {
+    this.level = l; let ao, blur; [this.scale, this.U.uSteps.value, ao, blur, this.reach, this.shadowEvery] = LEVELS[l]; this.U.uAO.value = ao; this.motion.uniforms.uN.value = blur;
+    this.resize(this.w || innerWidth, this.h || innerHeight);
+  }
+
   resize(w, h) {
-    this.w = w; this.h = h; const pr = Math.min(devicePixelRatio || 1, LITE ? 1.25 : 1.6) * this.scale; this.r.setPixelRatio(pr); this.r.setSize(w, h, false);
+    this.w = w; this.h = h; const pr = Math.min(devicePixelRatio || 1, LITE ? 1.5 : 1.6) * this.scale; this.r.setPixelRatio(pr); this.r.setSize(w, h, false);
     const W = Math.max(8, Math.floor(w * pr)), Hh = Math.max(8, Math.floor(h * pr)); this.W = W; this.H = Hh;
     this.rt0.setSize(W, Hh); this.rt1.setSize(W, Hh); this.rt2.setSize(W, Hh);
     this.bloom.forEach((b, i) => { for (const t of b) t.setSize(Math.max(2, W >> (i + 1)), Math.max(2, Hh >> (i + 1))); });
@@ -231,6 +259,7 @@ export class Renderer {
     U.uInv.value.copy(this.vp).invert(); U.uCam.value.copy(c.position); this.motion.uniforms.uK.value = Math.min(1.6, (1 / 60) / Math.max(dt, 0.004)) * 0.62 * this.blur;
     this.dustMesh.material.uniforms.uNF.value.set(c.near, c.far);
     this.towers.position.set(c.position.x, 0, c.position.z);
+    r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = this.n++ % this.shadowEvery === 0;
     r.setRenderTarget(this.rt0); r.setClearColor(0x000000, 1); r.clear(); r.render(this.scene, c);
     this.draw(this.clouds, this.rt1);
     const sh = this.sun.shadow, du = this.dustMesh.material.uniforms; if (sh.map && sh.map.depthTexture) { du.tSh.value = sh.map.depthTexture; du.uSh.value.copy(sh.matrix); this.dustMesh.visible = true; } else this.dustMesh.visible = false;

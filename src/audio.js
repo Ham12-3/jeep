@@ -16,6 +16,7 @@ export class Sound {
     this.osc = [[1, 'sawtooth', 0.4], [0.5, 'square', 0.35], [2.01, 'sawtooth', 0.14], [0.252, 'sine', 0.6]].map(([m, t, g]) => { const o = c.createOscillator(); o.type = t; const a = c.createGain(); a.gain.value = g; o.connect(a).connect(sh); o.start(); return { o, m }; });
     sh.connect(lp).connect(eg).connect(this.out);
   }
+  hold(on) { if (this.ctx) on ? this.ctx.suspend() : this.ctx.resume(); }              // silence everything while paused
   toggle() { this.muted = !this.muted; if (this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.55, this.ctx.currentTime, 0.05); return this.muted; }
   update(dt, b, on) {
     if (!this.ctx) return;

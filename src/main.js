@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { clamp, lerp, damp, smooth, noise2 } from './noise.js';
+import { clamp, lerp, damp, smooth, noise2, LITE } from './noise.js';
 import { haulAt, getHaul, resetTrack, roadX, roadY, groundAt, onBeast, CLOUD_Y } from './track.js';
 import { LorryBody, autopilot, RIDE, WHEELS } from './physics.js';
 import { createMaterials, shared } from './materials.js';
 import { createLorry } from './lorry.js';
 import { World } from './world.js';
-import { Renderer } from './render.js';
+import { Renderer, LOWEST } from './render.js';
 import { Sound } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -18,7 +18,8 @@ const cam = R.camera, body = new LorryBody(), sound = new Sound();
 let world, lorry, pickupMesh = [];
 const G = { state: 'loading', time: 0, cargo: FULL_LOAD, pay: 0, shownPay: 0, hauls: 0, longest: 0, haul: 0, slow: 1, trauma: 0, fade: 0, fadeTo: 1, respawn: 0, shot: 'chase', shotT: 0, cine: true, launched: -1, groaned: -1, airS: 0, airM: 0, airHold: 0, msgT: 0, hit: 0 };
 const input = { steer: 0, throttle: 0, brake: 0, handbrake: false, boost: false, pitch: 0 };
-const keys = new Set(), touch = {};
+const keys = new Set(), touch = { steer: 0 }, pads = {}, coarseNow = () => matchMedia('(pointer: coarse)').matches;
+const buzz = (ms) => { if (!calm && coarseNow()) try { navigator.vibrate?.(ms); } catch { /* not allowed here */ } };
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 
 // --- interface ---------------------------------------------------------------------------
@@ -39,7 +40,7 @@ function loseCargo(n, why) {
     m.userData = { v: body.vel.clone().multiplyScalar(0.8).addScaledVector(body.right, (Math.random() - 0.5) * 9).add(v1.set(0, 4 + Math.random() * 4, 0)), w: new THREE.Vector3((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 9), t: 0 };
     R.scene.add(m); loose.push(m);
   }
-  showCargo(); sound.crunch();
+  showCargo(); sound.crunch(); buzz([40, 40, 60]);
   if (why) say(why, `${plural(n)} lost`);
   if (G.cargo === 0) { G.state = 'ending'; G.endT = 1.6; }
   return n;
@@ -59,18 +60,28 @@ function begin() {
   sound.start(); resetTrack();
   Object.assign(G, { state: 'drive', cargo: FULL_LOAD, pay: 0, shownPay: 0, hauls: 0, longest: 0, haul: 0, launched: -1, groaned: -1, shot: 'chase', slow: 1, fade: 0, fadeTo: 1, respawn: 0, airHold: 0, trauma: 0 });
   body.boost = 1; body.place(178, 12); body.events.length = 0; world.update(178, G.time, true); camReset(); showCargo();
-  ui.screen.classList.add('off'); ui.screen.inert = true; $('#hud').hidden = false; $('#touch').hidden = !matchMedia('(pointer: coarse)').matches;
+  ui.screen.classList.add('off'); ui.screen.inert = true; $('#hud').hidden = false; showTouch(true); extras();
   text(ui.haul, 'Haul 1'); say('Haul 1', 'Leap the giant with your load on board', 3); $('#go').blur();
+}
+// Buttons that only make sense on some of the menu screens
+function extras(on) { $('#share').hidden = on !== 'title' && on !== 'over'; $('#tow').hidden = on !== 'paused' || G.cargo < 2; $('#mute').hidden = on !== 'paused' && on !== 'title'; $('#hint').hidden = on === 'over'; }
+function showTouch(on) { $('#touch').hidden = !on || !coarseNow(); touch.steer = 0; touch.brake = touch.boost = false; for (const e of document.querySelectorAll('#touch .on')) e.classList.remove('on'); $('#wheel i').style.transform = ''; }
+const LINK = 'https://ridgeback-haulage.vercel.app/';
+async function share() {
+  const words = G.state === 'over' && G.pay ? `I earned £${G.pay.toLocaleString('en-GB')} hauling crates over sleeping giants in Ridgeback Haulage. Beat that:` : 'Ridgeback Haulage: drive a lorry along the backs of sleeping giants. Free in your browser:', b = $('#share');
+  if (navigator.share && coarseNow()) try { await navigator.share({ title: 'Ridgeback Haulage', text: words, url: LINK }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(`${words} ${LINK}`); b.textContent = 'Link copied'; } catch { b.textContent = 'ridgeback-haulage.vercel.app'; }
+  setTimeout(() => { b.textContent = 'Share'; }, 2600);
 }
 function finish() {
   G.state = 'over'; const best = Math.max(store.get(), G.pay), fresh = G.pay > store.get(); store.set(best);
   $('h1').textContent = 'Load lost'; ui.blurb.textContent = fresh ? 'That is your best run yet.' : 'The giants keep what you drop.';
   ui.stats.hidden = false; ui.stats.replaceChildren(...[['Earned', '£' + G.pay.toLocaleString('en-GB')], ['Giants cleared', G.hauls], ['Longest leap', Math.round(G.longest) + ' m'], ['Best run', '£' + best.toLocaleString('en-GB')]].flatMap(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; return [t, d]; }));
-  ui.go.textContent = 'Load up again'; ui.screen.classList.remove('off'); ui.screen.inert = false; $('#hud').hidden = true; $('#touch').hidden = true; ui.go.focus({ preventScroll: true });
+  ui.go.textContent = 'Load up again'; extras('over'); ui.screen.classList.remove('off'); ui.screen.inert = false; $('#hud').hidden = true; showTouch(false); ui.go.focus({ preventScroll: true });
 }
 function pause(on) {
-  if (on && G.state === 'drive') { G.state = 'paused'; $('#hud').hidden = true; $('#touch').hidden = true; $('h1').textContent = 'Paused'; ui.blurb.textContent = 'The giants will wait.'; ui.stats.hidden = true; ui.go.textContent = 'Carry on'; ui.screen.classList.remove('off'); ui.screen.inert = false; ui.go.focus({ preventScroll: true }); }
-  else if (!on && G.state === 'paused') { G.state = 'drive'; $('#hud').hidden = false; $('#touch').hidden = !matchMedia('(pointer: coarse)').matches; ui.screen.classList.add('off'); ui.screen.inert = true; ui.go.blur(); }
+  if (on && G.state === 'drive') { G.state = 'paused'; $('#hud').hidden = true; showTouch(false); sound.hold(true); extras('paused'); $('h1').textContent = 'Paused'; ui.blurb.textContent = 'The giants will wait.'; ui.stats.hidden = true; ui.go.textContent = 'Carry on'; ui.screen.classList.remove('off'); ui.screen.inert = false; ui.go.focus({ preventScroll: true }); }
+  else if (!on && G.state === 'paused') { G.state = 'drive'; $('#hud').hidden = false; sound.hold(false); showTouch(true); extras(); ui.screen.classList.add('off'); ui.screen.inert = true; ui.go.blur(); }
 }
 function recover(cost, why) {
   if (G.respawn > 0 || G.state !== 'drive') return;
@@ -86,20 +97,33 @@ ui.go.addEventListener('click', () => (G.state === 'paused' ? pause(false) : beg
 addEventListener('keydown', (e) => {
   const k = e.code; if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k) && G.state === 'drive') e.preventDefault();
   if (e.repeat) return; keys.add(k);
-  if (k === 'KeyM') say(sound.toggle() ? 'Sound off' : 'Sound on', '', 1);
+  if (k === 'KeyM') say(mute() ? 'Sound off' : 'Sound on', '', 1);
   if (k === 'KeyP' || k === 'Escape') pause(G.state === 'drive');
   if (G.state === 'title' && k === 'Enter' && document.activeElement !== ui.go) begin();
   if (G.state !== 'drive') return;
-  if (k === 'KeyH') { sound.horn(); G.honk = 1; } if (k === 'KeyR') recover(1, 'Towed back'); if (k === 'KeyC') { G.cine = !G.cine; say(G.cine ? 'Jump cameras on' : 'Jump cameras off', '', 1.2); }
+  if (k === 'KeyH') honk(); if (k === 'KeyR') recover(1, 'Towed back'); if (k === 'KeyC') { G.cine = !G.cine; say(G.cine ? 'Jump cameras on' : 'Jump cameras off', '', 1.2); }
 });
 addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); pause(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
-for (const b of document.querySelectorAll('#touch button')) { const set = (on) => (e) => { e.preventDefault(); touch[b.dataset.k] = on; b.classList.toggle('on', on); }; b.addEventListener('pointerdown', set(true)); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, set(false)); }
+const mute = () => { const off = sound.toggle(); $('#mute').textContent = off ? 'Sound: off' : 'Sound: on'; return off; }, honk = () => { sound.horn(); G.honk = 1; };
+$('#share').addEventListener('click', share); $('#mute').addEventListener('click', mute); $('#tow').addEventListener('click', () => { pause(false); recover(1, 'Towed back'); });
+$('#tPause').addEventListener('click', () => pause(true)); $('#tHorn').addEventListener('pointerdown', (e) => { e.preventDefault(); honk(); });
+$('#c').addEventListener('webglcontextlost', () => { G.manual = true; $('h1').textContent = 'Picture lost'; ui.blurb.textContent = 'Your device ran short of graphics memory.'; ui.go.textContent = 'Reload the game'; ui.go.onclick = () => location.reload(); extras(); ui.screen.classList.remove('off'); ui.screen.inert = false; });
+{ // steering pad: how far the thumb sits from the middle is how hard the lorry turns
+  const w = $('#wheel'), knob = $('#wheel i'); let id = null;
+  const move = (e) => { if (e.pointerId !== id) return; const r = w.getBoundingClientRect(), k = clamp((e.clientX - r.left - r.width / 2) / (r.width * 0.36), -1, 1); touch.steer = Math.abs(k) < 0.08 ? 0 : Math.sign(k) * Math.pow(Math.abs(k), 1.35); knob.style.transform = `translateX(${(k * r.width * 0.33).toFixed(1)}px)`; w.setAttribute('aria-valuenow', Math.round(touch.steer * 100)); };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; touch.steer = 0; knob.style.transform = ''; w.classList.remove('on'); w.setAttribute('aria-valuenow', 0); };
+  w.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; try { w.setPointerCapture(id); } catch { /* already gone */ } w.classList.add('on'); move(e); });
+  w.addEventListener('pointermove', move); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) w.addEventListener(t, end);
+}
+addEventListener('contextmenu', (e) => { if (coarseNow()) e.preventDefault(); });
+for (const b of document.querySelectorAll('#touch [data-k]')) { pads[b.dataset.k] = b; const set = (on) => (e) => { e.preventDefault(); touch[b.dataset.k] = on; b.classList.toggle('on', on); }; b.addEventListener('pointerdown', set(true)); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, set(false)); }
 
 function readInput() {
   const d = (...k) => k.some((c) => keys.has(c)), coarse = !$('#touch').hidden;
   const up = d('KeyW', 'ArrowUp'), down = d('KeyS', 'ArrowDown') || touch.brake;
-  input.steer = (d('KeyD', 'ArrowRight') || touch.right ? 1 : 0) - (d('KeyA', 'ArrowLeft') || touch.left ? 1 : 0);
+  input.steer = clamp((d('KeyD', 'ArrowRight') ? 1 : 0) - (d('KeyA', 'ArrowLeft') ? 1 : 0) + touch.steer, -1, 1);
+  if (coarse) { const fly = !body.contacts && body.airTime > 0.35; text(pads.brake, fly ? 'Nose up' : 'Brake'); text(pads.boost, fly ? 'Nose down' : 'Turbo'); }
   input.throttle = up || d('ShiftLeft', 'ShiftRight') || touch.boost || (coarse && !down) ? 1 : 0; input.brake = down ? 1 : 0; input.handbrake = d('Space'); input.boost = d('ShiftLeft', 'ShiftRight') || !!touch.boost;
   input.pitch = (down ? 1 : 0) - (up || (coarse && touch.boost) ? 1 : 0);
   // light lane help so the lorry is happy on a keyboard
@@ -164,6 +188,7 @@ function landed(e) {
   const crossed = h.i > G.haul && s - h.start < 200, deg = e.tilt * 57.3;
   if (deg > 24 && e.air > 0.9) loseCargo(deg > 42 ? 3 : 2, crossed ? null : 'Rough landing');
   else if (deg > 14 && e.air > 1.6) loseCargo(1, crossed ? null : 'Heavy landing');
+  if (k > 0.25) buzz(25 + k * 50);
   if (crossed && G.state === 'drive') {
     G.hauls += h.i - G.haul; const clean = deg <= 14, pay = G.cargo * 50 * h.i * (clean ? 2 : 1); G.haul = h.i; G.pay += pay; if (clean) body.boost = 1; else body.boost = Math.min(1, body.boost + 0.4);
     say(clean ? 'Clean landing' : 'Giant cleared', `${plural(G.cargo)} delivered${clean ? ', double pay' : ''}: £${pay}`, 3); text(ui.haul, `Haul ${h.i + 1}`);
@@ -236,18 +261,21 @@ function tick(real) {
   G.fade = damp(G.fade, G.fadeTo, 7, real); R.final.uniforms.uFade.value = G.fade; R.final.uniforms.uFx.value = body.boosting ? 1 : 0;
 }
 
-// Drop resolution a little if the machine struggles
-const perf = { t: 0, n: 0, was: 0, off: false, good: 0, wait: 6 };
+// Match the picture quality to the machine: judged on short runs of frames, ignoring the odd hitch
+const START = LITE ? 1 : 0, perf = { ms: [], settle: 20, good: 0, wait: 12, same: 0, cap: 0 };
+function setLevel(l) { R.setLevel(l); world.reach = R.reach; perf.ms.length = 0; perf.settle = 10; perf.good = 0; }
 function adapt(ms) {
-  perf.t += ms; if (++perf.n < 50) return; const avg = perf.t / perf.n; perf.t = perf.n = 0; G.ms = avg;
-  if (perf.off) return;
-  // lowering it did nothing, so the screen itself is slow (battery saver's 30 fps): go back to full quality
-  if (perf.was && Math.abs(avg - 33.3) < 1 && avg > perf.was * 0.97) { perf.off = true; R.scale = 1; R.U.uSteps.value = 52; R.resize(innerWidth, innerHeight); return; }
-  perf.was = 0;
-  // smooth again for a while: step the resolution back up, waiting longer each time it has to drop
-  if (avg < 17.6 && R.scale < 1) { if (++perf.good >= perf.wait) { perf.good = 0; perf.wait *= 2; R.scale = Math.min(1, R.scale / 0.86); if (R.scale >= 0.7) R.U.uSteps.value = 52; R.resize(innerWidth, innerHeight); } return; }
-  perf.good = 0;
-  if (avg > 21.5 && R.scale > 0.5) { perf.was = avg; R.scale = Math.max(0.5, R.scale * 0.86); if (R.scale < 0.7) R.U.uSteps.value = 36; R.resize(innerWidth, innerHeight); }
+  if (perf.settle > 0) { perf.settle--; return; }
+  if (perf.ms.push(ms) < 24) return;
+  const avg = perf.ms.sort((x, y) => x - y).slice(0, 21).reduce((x, y) => x + y) / 21, goal = perf.cap || 16.7; perf.ms.length = 0; G.ms = avg;
+  if (perf.cap && avg < 21) { perf.cap = 0; perf.same = 0; }
+  if (avg > goal * 1.28 && R.level < LOWEST) {
+    // four cuts and still exactly 30 fps means the phone or laptop is holding it there to save power: go back up and aim for 30
+    perf.same = Math.abs(avg - 33.3) < 1 ? perf.same + 1 : 0; if (perf.same >= 4) { perf.cap = 33.3; setLevel(START); return; }
+    setLevel(Math.min(LOWEST, R.level + (avg > goal * 2.3 ? 2 : 1))); return;
+  }
+  // smooth for a while: step back up, waiting longer each time
+  if (!perf.cap && avg < 17.6 && R.level > 0) { if (++perf.good >= perf.wait) { perf.wait *= 2; setLevel(R.level - 1); } } else perf.good = 0;
 }
 let last = 0;
 function frame(t) {
@@ -259,8 +287,8 @@ addEventListener('resize', () => { R.resize(innerWidth, innerHeight); if (G.stat
 setTimeout(() => {
   const M = createMaterials(); lorry = createLorry(); R.scene.add(lorry.root); world = new World(R.scene, M);
   G.pickMat = lorry.materials.crate.clone(); G.pickMat.emissive = new THREE.Color('#ff9a3c'); G.pickMat.emissiveIntensity = 0.55; G.pickMat.onBeforeCompile = () => {};
-  body.place(300, 26); world.update(300, 0, true); showCargo(); camReset(); R.resize(innerWidth, innerHeight);
-  G.state = 'title'; ui.go.disabled = false; ui.go.textContent = 'Start driving'; ui.go.focus({ preventScroll: true });
+  body.place(300, 26); world.update(300, 0, true); showCargo(); camReset(); R.resize(innerWidth, innerHeight); setLevel(START);
+  G.state = 'title'; extras('title'); ui.go.disabled = false; ui.go.textContent = 'Start driving'; ui.go.focus({ preventScroll: true });
   requestAnimationFrame((t) => { last = t; frame(t); });
 }, 60);
 // Handy from the console: __game.G.auto = true lets the lorry drive itself

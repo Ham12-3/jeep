@@ -19,6 +19,7 @@ export async function bundle() {
 if (process.argv.includes('--serve')) {
   createServer(async (req, res) => {
     const path = req.url.split('?')[0];
+    if (path === '/share.jpg' || path === '/icon.png') { try { const file = readFileSync(path.slice(1)); res.writeHead(200, { 'content-type': path.endsWith('png') ? 'image/png' : 'image/jpeg' }).end(file); } catch { res.writeHead(404).end(); } return; }
     if (path !== '/' && path !== '/index.html') { res.writeHead(404).end(); return; }
     try {
       const html = await bundle();

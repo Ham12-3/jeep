@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm run build && mkdir -p dist && cp index.html dist/",
+  "buildCommand": "npm run build && mkdir -p dist && cp index.html share.jpg icon.png dist/",
   "outputDirectory": "dist"
 }

@@ -71,8 +71,8 @@ function spireShape(seed) {
 
 function grassClump(seed) {
   const r = rng(seed), P = [], N = [], C = [];
-  for (let i = 0; i < 20; i++) {
-    const a = r() * 6.28, d = r() * 0.26, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.5 + r() * 0.75, b = r() * 6.28, w = 0.018 + r() * 0.02, lx = Math.cos(a) * h * (0.06 + r() * 0.34), lz = Math.sin(a) * h * (0.06 + r() * 0.34);
+  for (let i = 0; i < (LITE ? 11 : 20); i++) {
+    const a = r() * 6.28, d = r() * 0.26, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.5 + r() * 0.75, b = r() * 6.28, w = (0.018 + r() * 0.02) * (LITE ? 1.6 : 1), lx = Math.cos(a) * h * (0.06 + r() * 0.34), lz = Math.sin(a) * h * (0.06 + r() * 0.34);
     P.push(x - Math.cos(b) * w, 0, z - Math.sin(b) * w, x + Math.cos(b) * w, 0, z + Math.sin(b) * w, x + lx, h, z + lz);
     for (let k = 0; k < 3; k++) N.push(lx * 0.7, 0.85, lz * 0.7);
     const g = r(); C.push(0.105, 0.098, 0.030, 0.105, 0.098, 0.030, lerp(0.26, 0.52, g), lerp(0.21, 0.36, g), lerp(0.05, 0.11, g));
@@ -181,8 +181,9 @@ const even = (a, b, d) => { const n = Math.ceil((b - a) / d); return Array.from(
 export class World {
   constructor(scene, mats) {
     this.scene = scene; this.M = mats; this.chunks = new Map(); this.giants = new Map(); this.queue = []; this.colliders = [];
-    this.treeHi = [1, 2, 3].map((s) => conifer(34, 8, 2, s)); this.treeMid = conifer(26, 6, 1, 6, 1.1); this.treeLo = conifer(12, 5, 1, 4, 1.35); this.treeFar = conifer(8, 4, 1, 4, 1.9); this.pebbles = [rockShape(4, 0.7, 1), rockShape(6, 0.8, 1)];
-    this.rocks = [rockShape(1, 0.82), rockShape(2, 0.95), rockShape(3, 0.74)]; this.spires = [spireShape(1), spireShape(5), spireShape(8)];
+    // phones get the same shapes with fewer triangles
+    this.treeHi = [1, 2, 3].map((s) => (LITE ? conifer(25, 7, 2, s, 1.2) : conifer(34, 8, 2, s))); this.treeMid = LITE ? conifer(17, 5, 1, 6, 1.35) : conifer(26, 6, 1, 6, 1.1); this.treeLo = LITE ? conifer(9, 4, 1, 4, 1.75) : conifer(12, 5, 1, 4, 1.35); this.treeFar = LITE ? conifer(6, 4, 1, 4, 2.3) : conifer(8, 4, 1, 4, 1.9); this.pebbles = [rockShape(4, 0.7, LITE ? 0 : 1), rockShape(6, 0.8, LITE ? 0 : 1)];
+    const rocks = (d) => [rockShape(1, 0.82, d), rockShape(2, 0.95, d), rockShape(3, 0.74, d)]; this.rocks = rocks(LITE ? 3 : 5); this.rocksLo = rocks(LITE ? 1 : 2); this.reach = 1; this.spires = [spireShape(1), spireShape(5), spireShape(8)];
     this.grass = grassClump(3); this.antler = antlerShape(2); this.horn = hornShape();
     const mirror = (g) => { const m = g.clone().scale(-1, 1, 1), ix = m.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } return m; };
     this.antlerL = mirror(this.antler); this.brow = browAntler(4); this.browL = mirror(this.brow);
@@ -262,9 +263,10 @@ export class World {
     const small = new THREE.Group(), Q = [[], []]; group.add(small);
     for (let k = 0; k < 330; k++) { const s = s0 + r() * CH, a = 2.6 + Math.pow(r(), 1.25) * 30, lat = (r() < 0.5 ? -1 : 1) * a, y = ridgeHeight(s, lat); if (!ok(s, lat, y)) continue; const z = 0.06 + Math.pow(r(), 4) * (a > 8 ? 2.6 : 0.45), t = [roadX(s) + lat, y, s0 - s, z, r() * 6.28]; if (z > 0.7) R[(r() * 3) | 0].push(t); else Q[(r() * 2) | 0].push(t); }
     Q.forEach((list, v) => { const m = this.inst(this.pebbles[v], this.M.rock, list.length); list.forEach((t, i) => set(m, i, t[0], t[1], t[2], (t[4] % 1) * 0.5, t[4], 0.1, t[3], t[3], t[3])); m.computeBoundingSphere(); small.add(m); });
-    R.forEach((list, v) => { if (!list.length) return; const m = this.inst(this.rocks[v], this.M.rock, list.length); list.forEach((t, i) => set(m, i, t[0], t[1], t[2], (t[4] % 1) * 0.5, t[4], 0.1, t[3], t[3], t[3] * 1.08)); m.computeBoundingSphere(); group.add(m); });
+    const rockHi = new THREE.Group(), rockLo = new THREE.Group(); group.add(rockHi, rockLo);
+    R.forEach((list, v) => { if (!list.length) return; const m = this.inst(this.rocks[v], this.M.rock, list.length), f = this.inst(this.rocksLo[v], this.M.rock, list.length); list.forEach((t, i) => set(m, i, t[0], t[1], t[2], (t[4] % 1) * 0.5, t[4], 0.1, t[3], t[3], t[3] * 1.08)); m.computeBoundingSphere(); f.instanceMatrix = m.instanceMatrix; f.boundingSphere = m.boundingSphere; rockHi.add(m); rockLo.add(f); });
     this.scene.add(group);
-    return { c, group, casters, hi, mid, lo, grass, small, near };
+    return { c, group, casters, hi, mid, lo, rockHi, rockLo, grass, small, near };
   }
 
   buildGiant(h) {
@@ -320,7 +322,7 @@ export class World {
   makeDistantGiant() {
     const curve = (t) => ({ y: 30 * Math.sin(Math.PI * clamp(t * 1.12)) * (1 - t * 0.1) - 8 + (t > 0.72 ? -(t - 0.72) * 30 : 0) });
     const section = (s) => { const t = s / 100, k = (t - 0.62) / 0.38, tip = clamp((k - 0.8) / 0.2), rd = Math.sqrt(Math.max(0.0005, 1 - tip * tip)); return { top: curve(t).y + 6, k, rx: (k > 0 ? lerp(6.5, 8, smooth(0, 0.5, k)) - 3 * smooth(0.6, 1, k) : lerp(10, 6.5, smooth(0, 0.6, t))) * rd, ry: (k > 0 ? lerp(5.5, 6.4, smooth(0, 0.5, k)) - 3 * smooth(0.6, 1, k) : lerp(8, 5.5, smooth(0, 0.6, t))) * rd }; };
-    const g = loft(section, even(0, 100, 2.5), () => 0, (s) => -s, 36); fill(g, 'aTop', 0); g.translate(0, 0, 60);
+    const g = loft(section, even(0, 100, LITE ? 4 : 2.5), () => 0, (s) => -s, LITE ? 22 : 36); fill(g, 'aTop', 0); g.translate(0, 0, 60);
     const horns = []; for (const side of [-1, 1]) for (const [z, y, size, rx] of [[-6, 24, 24, -0.5], [4, 27, 15, -0.2]]) { const a = (side > 0 ? this.antler : this.antlerL).clone(); a.scale(size, size, size); a.rotateX(rx); a.translate(side * 4.5, y, z); horns.push(a); }
     return { body: g, horns: mergeGeometries(horns) };
   }
@@ -330,7 +332,7 @@ export class World {
     // forested mountains rising out of the clouds, kept clear of the jump cameras
     const spots = [[h.end + 95 + r() * 30, -(152 + r() * 14), 160, 205 + r() * 30], [h.start + h.len * (0.3 + r() * 0.2), (r() < 0.5 ? -1 : 1) * (430 + r() * 260), 150 + r() * 120, 90 + r() * 120], [h.start + h.len * 0.62, (h.i % 2 ? -1 : 1) * (330 + r() * 240), 120 + r() * 90, 70 + r() * 80]];
     for (const [s, lat, R, H] of spots) {
-      const A = 170, B = 84, P = [], I = [], seed = r() * 99, hAt = (x, z) => { const d = Math.hypot(x, z) / R, b = Math.pow(Math.max(0, 1 - d), 1.25); return -85 + (H + 55) * (b * (0.70 + 0.55 * ridged(x / (R * 0.5) + seed, z / (R * 0.5), 5))) + (10 * fbm(x / 17, z / 17 + seed, 4) + 15 * (ridged(x / 31 + seed, z / 31, 4) - 0.5)) * smooth(0, 0.2, b); };
+      const A = LITE ? 96 : 170, B = LITE ? 48 : 84, P = [], I = [], seed = r() * 99, hAt = (x, z) => { const d = Math.hypot(x, z) / R, b = Math.pow(Math.max(0, 1 - d), 1.25); return -85 + (H + 55) * (b * (0.70 + 0.55 * ridged(x / (R * 0.5) + seed, z / (R * 0.5), 5))) + (10 * fbm(x / 17, z / 17 + seed, 4) + 15 * (ridged(x / 31 + seed, z / 31, 4) - 0.5)) * smooth(0, 0.2, b); };
       for (let i = 0; i <= B; i++) for (let j = 0; j <= A; j++) { const a = j / A * 6.28318, d = Math.pow(i / B, 1.1) * R; const x = Math.cos(a) * d, z = Math.sin(a) * d; P.push(x, hAt(x, z), z); if (i < B && j < A) { const o = i * (A + 1) + j; I.push(o, o + 1, o + A + 1, o + 1, o + A + 2, o + A + 1); } }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setIndex(I); geo.computeVertexNormals(); plain(geo); geo.attributes.aTop.array.fill(1);
       const m = new THREE.Mesh(geo, this.M.earth); const X = roadX(s) + lat; m.position.set(X, 0, -s); g.add(m);
@@ -356,7 +358,8 @@ export class World {
     for (const [c, k] of this.chunks) {
       if (c < c0 - BEHIND - 1 || c > c0 + AHEAD + 2) { this.drop(k.group); this.chunks.delete(c); continue; }
       const d = Math.min(Math.abs(c * CH - s), Math.abs((c + 1) * CH - s)); const near = d < 34 || (s >= c * CH && s <= (c + 1) * CH);
-      k.hi.visible = near; k.mid.visible = !near && d < 170; k.lo.visible = !near && d >= 170; k.casters.visible = d < 170; if (k.grass) k.grass.visible = d < 230; k.small.visible = d < 330;
+      const q = this.reach, m = 170 * q, rk = near || d < 60 * q;
+      k.hi.visible = near; k.mid.visible = !near && d < m; k.lo.visible = !near && d >= m; k.casters.visible = d < m; k.rockHi.visible = rk; k.rockLo.visible = !rk; if (k.grass) k.grass.visible = d < 230 * q; k.small.visible = d < (LITE ? 200 : 330) * q;
     }
     const i0 = haulAt(s).i;
     for (const i of [i0, i0 + 1, i0 - 1]) if (i >= 0 && !this.giants.has(i) && (instant || !built)) { this.giants.set(i, this.buildGiant(getHaul(i))); built++; if (!instant) break; }
@@ -368,7 +371,7 @@ export class World {
 
   drop(g) {
     this.scene.remove(g);
-    const keep = new Set([...this.treeHi, this.treeMid, this.treeLo, ...this.rocks, ...this.pebbles, ...this.spires, this.grass, this.antler, this.antlerL, this.brow, this.browL, this.horn, this.treeFar, this.distant.body, this.distant.horns]);
+    const keep = new Set([...this.treeHi, this.treeMid, this.treeLo, ...this.rocks, ...this.rocksLo, ...this.pebbles, ...this.spires, this.grass, this.antler, this.antlerL, this.brow, this.browL, this.horn, this.treeFar, this.distant.body, this.distant.horns]);
     g.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !keep.has(o.geometry)) o.geometry.dispose(); });
   }
 

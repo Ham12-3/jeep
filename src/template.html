@@ -2,8 +2,30 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Ridgeback Haulage</title>
+<meta name="description" content="Drive a loaded lorry along the backs of sleeping giants. Climb the beast, make the leap and don't lose your crates. Free in your browser, on phone or computer.">
+<link rel="canonical" href="https://ridgeback-haulage.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ridgeback Haulage">
+<meta property="og:title" content="Ridgeback Haulage: a free 3D lorry game">
+<meta property="og:description" content="Drive a loaded lorry along the backs of sleeping giants. Climb the beast, make the leap and don't lose your crates.">
+<meta property="og:url" content="https://ridgeback-haulage.vercel.app/">
+<meta property="og:image" content="https://ridgeback-haulage.vercel.app/share.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A lorry stacked with crates leaping off the head of a giant antlered stone beast above the clouds">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ridgeback Haulage: a free 3D lorry game">
+<meta name="twitter:description" content="Drive a loaded lorry along the backs of sleeping giants. Climb the beast, make the leap and don't lose your crates.">
+<meta name="twitter:image" content="https://ridgeback-haulage.vercel.app/share.jpg">
+<meta name="theme-color" content="#141210">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ridgeback">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="apple-touch-icon" href="icon.png">
 <meta name="claude:search" content="A 3D lorry driving game. Drive a loaded flatbed along the backs of giant antlered stone beasts above a sea of clouds, climb their necks and leap to the next ridge without losing your crates. Golden-hour mountain scenery, pine forest and cinematic jump cameras. Keyboard or touch. Also: truck game, off-road stunt driving, endless runner.">
 <style>/*CSS*/</style>
 </head>
@@ -18,15 +40,17 @@
   <div id="msg" role="status"><strong></strong><span></span></div>
 </div>
 <div id="touch" hidden>
-  <button data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-  <button data-k="brake" aria-label="Brake, or nose up in the air">Brake</button><button data-k="boost" aria-label="Turbo">Turbo</button>
+  <div id="wheel" role="slider" aria-label="Steer" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></div>
+  <button data-k="brake" aria-label="Brake, or nose up in the air">Brake</button><button data-k="boost" aria-label="Turbo, or nose down in the air">Turbo</button>
+  <button class="small" id="tPause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button><button class="small" id="tHorn" aria-label="Horn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l6 5V5l-6 5zM17.5 9a4.5 4.5 0 010 6"/></svg></button>
 </div>
 <div id="screen">
   <div id="card">
     <h1>Ridgeback Haulage</h1>
     <p id="blurb">Eight crates. One lorry. The road runs along the backs of sleeping giants.</p>
     <dl id="stats" hidden></dl>
-    <button id="go" disabled>Loading the lorry…</button>
+    <div id="acts"><button id="go" disabled>Loading the lorry…</button><button class="alt" id="share" hidden>Share</button><button class="alt" id="tow" hidden>Tow back, lose a crate</button><button class="alt" id="mute" hidden>Sound: on</button></div>
+    <p id="hint">The lorry drives itself forward. Slide the pad to steer and hold Turbo on the climbs. In the air, Brake lifts the nose and Turbo drops it.</p>
     <div id="keys"><span>Drive, brake<kbd>W S</kbd></span><span>Steer<kbd>A D</kbd></span><span>Tilt in the air<kbd>W S</kbd></span><span>Turbo<kbd>Shift</kbd></span><span>Handbrake<kbd>Space</kbd></span><span>Horn<kbd>H</kbd></span><span>Camera<kbd>C</kbd></span><span>Reset<kbd>R</kbd></span><span>Mute<kbd>M</kbd></span><span>Pause<kbd>P</kbd></span></div>
   </div>
 </div>
