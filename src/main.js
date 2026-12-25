@@ -198,7 +198,7 @@ function cameras(dt) {
   if (G.state === 'title' || G.state === 'over') { const a = G.time * 0.07; const o = 0.42 * Math.sin(a); p.sub(body.pos).applyAxisAngle(v1.set(0, 1, 0), o * 0.5).add(body.pos); }
   G.slow = damp(G.slow, G.state === 'drive' ? slow : 1, 9, dt);
   cam.position.copy(p); cam.up.set(0, 1, 0); cam.lookAt(l); cam.fov = fov * (cam.aspect < 1 ? 1.22 : 1);
-  if (G.state === 'title' && cam.aspect > 1.2) cam.setViewOffset(1000, 1000, -300, 0, 1000, 1000); else cam.clearViewOffset();
+  if (G.state === 'title' && cam.aspect > 1.2) cam.setViewOffset(innerWidth, innerHeight, innerWidth * -0.3, 0, innerWidth, innerHeight); else cam.clearViewOffset();
   G.trauma = Math.max(0, G.trauma - dt * 1.3); const q = (G.trauma ** 2 + (body.contacts ? clamp(body.speed / 40) ** 2 * 0.012 : 0)) * (calm ? 0.15 : 1), t = G.time * 24;
   cam.rotateX(noise2(t, 1) * 0.034 * q); cam.rotateY(noise2(t, 7) * 0.034 * q); cam.rotateZ(noise2(t, 13) * 0.04 * q - (G.shot === 'chase' ? clamp(body.steer * body.speed * 0.012, -0.03, 0.03) : 0));
   if (C.cut) { R.first = true; C.cut = false; }

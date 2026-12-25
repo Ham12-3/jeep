@@ -14,7 +14,8 @@ const VERT = /* glsl */`
 attribute float aLat; attribute float aTop;
 varying vec3 vW; varying float vLat; varying float vTop;`;
 
-function surface(mat, albedo, relief) {
+// `solid`: faces turned away from the sun stay dark, however much the relief tips them towards it
+function surface(mat, albedo, relief, solid = false) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.tNoise = shared.tNoise; s.uniforms.uTime = shared.uTime;
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT}`)
@@ -40,9 +41,10 @@ function surface(mat, albedo, relief) {
           vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
           normal = normalize(max(abs(det),1e-7) * nn - clamp(k,0.,1.) * grad); }`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse *= sAO; reflectedLight.indirectSpecular *= sAO*sAO; reflectedLight.directDiffuse *= mix(1., sAO, .5);`);
+        reflectedLight.indirectDiffuse *= sAO; reflectedLight.indirectSpecular *= sAO*sAO; reflectedLight.directDiffuse *= mix(1., sAO, .5);${solid ? `
+        { float lit = smoothstep(-.03, .10, dot(gN, vec3(${SUN.toArray().map((v) => v.toFixed(4)).join(',')}))); reflectedLight.directDiffuse *= lit; reflectedLight.directSpecular *= lit; }` : ''}`);
   };
-  mat.customProgramCacheKey = () => albedo + relief;
+  mat.customProgramCacheKey = () => albedo + relief + solid;
   return mat;
 }
 
@@ -105,43 +107,49 @@ vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){
   ao = mix(.7,1.,a.r) * mix(.55,1.,smoothstep(-.75,.1,n.y)); rough = .9; return col;
 }`;
 
-// The giants: smooth terracotta plates split by thin dark cracks, with moss creeping out of the deep ones
+// The giants: weathered brown plates split by dark cracks, with moss creeping out of the deep ones.
+// Below zero, vTop says how deep in a fold of skin the spot is.
 const HIDE_RELIEF = /* glsl */`
 vec3 h33(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p, p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
-float cracks(vec3 p){ vec3 i=floor(p), f=fract(p); float a=9., b=9.;
-  for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec3 g=vec3(x,y,z); vec3 r=g+h33(i+g)-f; float d=dot(r,r); if(d<a){b=a;a=d;}else if(d<b)b=d; }
-  return sqrt(b)-sqrt(a); }
+vec2 cracks(vec3 p){ vec3 i=floor(p), f=fract(p); float a=9., b=9., id=0.;
+  for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec3 g=vec3(x,y,z); vec3 h=h33(i+g), r=g+h-f; float d=dot(r,r); if(d<a){b=a;a=d;id=h.x;}else if(d<b)b=d; }
+  return vec2(sqrt(b)-sqrt(a), id); }
 // only the smooth part of the noise bends the cracks, so they curve instead of fraying
 vec4 triL(vec3 p, vec3 n, float s, float l){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x+w.y+w.z; return textureLod(tNoise, p.zy*s, l)*w.x + textureLod(tNoise, p.xz*s, l)*w.y + textureLod(tNoise, p.xy*s, l)*w.z; }
-vec3 warp(vec3 p, vec3 n){ return p + (vec3(triL(p,n,.021,3.5).r, triL(p+31.,n,.024,3.5).r, triL(p+67.,n,.019,3.5).r)-.5)*7. + (vec3(triL(p,n,.10,4.).r, triL(p+11.,n,.11,4.).r, triL(p+23.,n,.09,4.).r)-.5)*2.2; }
-vec2 gCr = vec2(-1.);
-vec2 hide(vec3 p, vec3 n){ if(gCr.x<0.){ vec3 q = warp(p,n); gCr = vec2(cracks(q*vec3(.20,.23,.16)), cracks(q*vec3(.50,.56,.42)+7.)); } return gCr; }
-float relief(vec3 p, vec3 n){ float d = vTop * (1.-smoothstep(7.8,10.6,abs(vLat))); vec4 b = tri(p, n, .23), m = tri(p, n, .05); vec2 c = hide(p,n);
-  float skin = smoothstep(0.,.05+.06*m.g,c.x)*.24 + smoothstep(0.,.45,c.x)*.05 + smoothstep(0.,.07,c.y)*.13 + smoothstep(0.,.35,c.y)*.03 + b.r*.08 + b.b*.02;
+vec3 warp(vec3 p, vec3 n){ return p + (vec3(triL(p,n,.021,3.5).r, triL(p+31.,n,.024,3.5).r, triL(p+67.,n,.019,3.5).r)-.5)*3.6 + (vec3(triL(p,n,.10,3.).r, triL(p+11.,n,.11,3.).r, triL(p+23.,n,.09,3.).r)-.5)*1.0 + (vec3(triL(p,n,.31,2.).r, triL(p+5.,n,.33,2.).r, triL(p+17.,n,.29,2.).r)-.5)*.22; }
+vec4 gCr = vec4(-1.);
+vec4 hide(vec3 p, vec3 n){ if(gCr.x<0.){ vec3 q = warp(p,n); gCr = vec4(cracks(q*vec3(.19,.22,.16)), cracks(q*vec3(.47,.55,.42)+7.)); } return gCr; }
+float relief(vec3 p, vec3 n){ float d = max(vTop,0.) * (1.-smoothstep(7.8,10.6,abs(vLat))); vec4 b = tri(p, n, .23), m = tri(p, n, .05); vec4 c = hide(p,n);
+  float skin = smoothstep(0.,.05+.07*m.g,c.x)*.30 + smoothstep(0.,.45,c.x)*.12 + smoothstep(0.,.075,c.z)*.16 + smoothstep(0.,.4,c.z)*.13 + b.r*.20 + b.b*.045;
   return mix(skin, b.b*.05 + b.r*.16, d); }`;
 const HIDE = /* glsl */`
 vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){
-  vec2 c = hide(p, n); vec4 b = tri(p, n, .23), m = tri(p, n, .027), k = tri(p, n, .07), g = tri(p, n, .9);
-  vec3 col = mix(vec3(.205,.098,.068), vec3(.395,.212,.150), clamp(b.r*.55 + m.r*.6 - .04,0.,1.));
-  col *= .86 + .20*b.b + .10*g.b; col = mix(col, col*vec3(.74,.66,.62), smoothstep(.55,.9,k.r)*.4);
-  float wide = .045 + .065*smoothstep(.3,.8,k.r);
-  vec3 moss = mix(vec3(.050,.046,.016), vec3(.150,.135,.045), b.b);
-  col = mix(col, moss, (1.-smoothstep(wide*.5, wide*1.9, c.x + (b.r-.5)*.08))*.62);           // olive halo
-  col = mix(col, moss*.9, smoothstep(.86,1.1, m.g + n.y*.14 + (b.r-.5)*.3)*.45);
-  col = mix(vec3(.020,.014,.009), col, smoothstep(wide*.25, wide*1.05, c.x));                    // deep creases
-  col = mix(vec3(.040,.023,.014), col, .12+.88*smoothstep(.012, .062, c.y + (b.b-.5)*.02));       // thin cracks
-  float d = vTop * (1.-smoothstep(7.4, 11.2, abs(vLat) + (m.b-.5)*3. + (b.r-.5)*3.));
+  vec4 c = hide(p, n); vec4 b = tri(p, n, .23), m = tri(p, n, .027), k = tri(p, n, .07), g = tri(p, n, .9); float fold = max(-vTop, 0.);
+  float grain = tri(p*vec3(1.,.42,1.), n, .55).b;
+  vec3 col = mix(vec3(.228,.136,.110), vec3(.452,.296,.258), clamp(b.r*.42 + m.r*.38 + c.w*.34 - .10,0.,1.));
+  col *= .60 + .46*grain + .22*g.b; col = mix(col, col*vec3(.70,.66,.66), smoothstep(.55,.9,k.r)*.45);
+  col *= mix(.66, 1.08, smoothstep(0.,.34,c.z)) * mix(.74, 1.04, smoothstep(0.,.30,c.x));        // plates darken towards their edges
+  float wide = .035 + .085*smoothstep(.3,.8,k.r);
+  vec3 moss = mix(vec3(.040,.038,.017), vec3(.120,.110,.042), b.b);
+  col = mix(col, moss, (1.-smoothstep(wide*.6, wide*2.6, c.x + (b.r-.5)*.09))*.66);           // olive halo
+  col = mix(col, moss, smoothstep(.80,1.05, m.g + n.y*.10 + (b.r-.5)*.3)*.30);
+  col = mix(vec3(.014,.012,.009), col, smoothstep(wide*.30, wide*1.05, c.x));                    // deep creases
+  col = mix(vec3(.026,.018,.012), col, .10+.90*smoothstep(.008, .056*(.45+m.b), c.z + (b.b-.5)*.03)); // thin cracks
+  col = mix(col, moss*.55, smoothstep(.25,.75,fold)*.45) * (1. - .80*fold);                       // folds and sockets fall into shadow
+  float d = max(vTop,0.) * (1.-smoothstep(7.4, 11.2, abs(vLat) + (m.b-.5)*3. + (b.r-.5)*3.));
   vec3 dust = mix(vec3(.165,.100,.061), vec3(.285,.182,.112), b.r*.35 + b.b*.15 + m.r*.5);
   float a = abs(vLat)-1.06; dust *= 1. - .5*exp(-a*a*6.)*(.6+.5*b.b);
   dust = mix(dust, dust*.62, smoothstep(.55,.8,k.g)*.5);
   col = mix(col, dust, d);
-  ao = mix(mix(.4,1.,smoothstep(0.,.09,c.x))*mix(.7,1.,smoothstep(0.,.12,c.y)), 1., d) * mix(.42, 1., smoothstep(-.9,.1,n.y)); rough = .88; return col;
+  ao = mix(mix(.35,1.,smoothstep(0.,.10,c.x))*mix(.6,1.,smoothstep(0.,.14,c.z)), 1., d) * mix(.42, 1., smoothstep(-.9,.1,n.y)) * (1.-.72*fold); rough = .88; return col;
 }`;
 
-const BARK_RELIEF = /* glsl */`float relief(vec3 p, vec3 n){ return tri(p*vec3(1.,.3,1.), n, .5).b*.16 + texture2D(tNoise, vec2(p.y*.21+(p.x+p.z)*.05, .3)).b*.16; }`;
+const BARK_RELIEF = /* glsl */`float relief(vec3 p, vec3 n){ return tri(p, n, .28).r*.22 + tri(p*vec3(1.,.4,1.), n, .6).b*.05; }`;
 const BARK = /* glsl */`
-vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){ vec4 a = tri(p*vec3(1.,.3,1.), n, .5), b = tri(p,n,.09);
-  rough=.85; return mix(vec3(.140,.072,.045), vec3(.40,.222,.145), a.b*.75+b.r*.35); }`;
+vec3 albedo(vec3 p, vec3 n, inout float rough, inout float ao){ vec4 a = tri(p*vec3(1.,.4,1.), n, .5), b = tri(p,n,.13);
+  vec3 col = mix(vec3(.175,.092,.062), vec3(.43,.248,.176), clamp(a.b*.55+b.r*.6-.06,0.,1.)); col *= .82+.3*tri(p,n,.9).b;
+  col = mix(col, vec3(.105,.098,.036), smoothstep(.62,.98, n.y*.7 + b.g*.5)*.7);                 // moss settles on top
+  rough=.88; ao = mix(.6,1.,smoothstep(-.8,.2,n.y)); return col; }`;
 
 export function createMaterials() {
   shared.tNoise.value = noiseTexture();
@@ -164,10 +172,11 @@ export function createMaterials() {
     s.uniforms.uTime = shared.uTime;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; attribute float aSway;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.x += sin(uTime*1.1 + position.z*.35)*aSway*.5; transformed.z += sin(uTime*.8 + position.x*.5)*aSway*.35;');
+    s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
   };
   return {
     earth: surface(std(), EARTH, EARTH_RELIEF), rock: surface(std(), ROCK, ROCK_RELIEF),
-    hide: surface(std(), HIDE, HIDE_RELIEF), antler: surface(std(), BARK, BARK_RELIEF), tree, grass, moss,
+    hide: surface(std(), HIDE, HIDE_RELIEF, true), antler: surface(std(), BARK, BARK_RELIEF, true), tree, grass, moss,
   };
 }
 
@@ -176,15 +185,15 @@ export function eyeMaterial() {
     uniforms: { uOpen: { value: 0 }, uTime: shared.uTime },
     vertexShader: 'varying vec3 vP; varying vec3 vN; void main(){ vP = normalize(position); vN = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: /* glsl */`uniform float uOpen, uTime; varying vec3 vP; varying vec3 vN;
-      void main(){ vec3 p = vP; float zz = p.z + p.y*.22; float lid = uOpen*.95*pow(max(0.,1.-zz*zz*4.2),.6);
-        float r = length(vec2(p.y, p.z)), q = clamp(p.y/.66,-1.,1.);
-        float slit = smoothstep(-.03,.045, abs(p.z + p.y*.10) - .135*(1.-q*q));
-        float rays = .93+.07*sin(atan(p.y,p.z)*46.+sin(r*30.));
-        vec3 iris = mix(vec3(1.05,.40,.12), vec3(.82,.19,.030), smoothstep(.1,.66,r))*rays; iris = mix(iris, vec3(.20,.05,.015), smoothstep(.60,.84,r));
-        iris = mix(vec3(.012), iris, slit);
-        iris *= mix(.35,1.,smoothstep(0.,.30, lid-abs(p.y))) * mix(1.,.55,smoothstep(.0,.8,p.y));           // shade under the lids
-        iris += vec3(1.3,1.2,1.05)*exp(-dot(vec2(p.y-.10,p.z+.05),vec2(p.y-.10,p.z+.05))*42.)*.55;           // soft sky glint
-        vec3 skin = vec3(.070,.036,.022)*(.35+.65*max(0.,dot(vN,vec3(.74,.345,.46))));
+      void main(){ vec3 p = vP; float zz = p.z*1.1 + p.y*.14; float lid = uOpen*1.12*pow(max(0.,1.-zz*zz),.45);
+        float r = length(vec2(p.y, p.z*1.18)), q = clamp(p.y/.56,-1.,1.), sun = max(0.,dot(vN,vec3(.74,.345,.46)));
+        float slit = smoothstep(.0,.05, abs(p.z*1.05 + p.y*.18) - .150*(1.-q*q) + .06*smoothstep(.75,1.,q*q));
+        float rays = .95+.05*sin(atan(p.y,p.z)*46.+sin(r*30.));
+        vec3 iris = mix(vec3(1.22,.49,.26), vec3(1.05,.30,.075), smoothstep(.25,.80,r))*rays; iris = mix(iris, vec3(.16,.040,.012), smoothstep(.78,.98,r));
+        iris = mix(vec3(.014,.013,.016), iris, slit);
+        iris *= mix(.25,1.,smoothstep(0.,.30, lid-abs(p.y))) * mix(1.,.5,smoothstep(.35,.85,p.y)) * (.55+.6*sun);       // shade under the lids
+        iris += vec3(1.2,1.15,1.05)*exp(-dot(vec2(p.y-.02,p.z*1.2),vec2(p.y-.02,p.z*1.2))*34.)*.75;             // soft sky glint
+        vec3 skin = vec3(.105,.058,.040)*(.25+.9*sun)*(.7+.3*sin(p.y*30.));
         gl_FragColor = vec4(mix(skin, iris, step(abs(p.y), lid)), 1.); }`,
   });
 }

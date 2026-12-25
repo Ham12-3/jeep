@@ -105,43 +105,78 @@ function antlerShape(seed) {                              // grows up and outwar
   return mergeGeometries(list);
 }
 
+function browAntler(seed) {                               // reaches forward along -z, about 1 unit long
+  const r = rng(seed), V = (x, y, z) => new THREE.Vector3(x, y, z), beam = [V(0, -0.1, 0.06), V(0.07, 0.05, -0.12), V(0.19, 0.13, -0.38), V(0.33, 0.16, -0.68), V(0.42, 0.22, -0.9), V(0.46, 0.38, -1.1)], c = new THREE.CatmullRomCurve3(beam), list = [horn(beam, 0.066, 0.007, 40, 12)];
+  for (const [t, l, lean, out] of [[0.17, 0.3, 0.05, 0.02], [0.42, 0.44, -0.3, 0.05], [0.63, 0.5, -0.34, -0.03], [0.76, 0.30, 0.1, 0.12], [0.86, 0.24, -0.1, -0.1]]) {
+    const o = c.getPointAt(t), L = l * (0.9 + r() * 0.2), tip = o.clone().add(V(out * L * 2, L, lean * L)), m = o.clone().lerp(tip, 0.45).add(V(0.01, -0.01, -0.05 * L)); list.push(horn([o.clone().add(V(0, -0.02, 0)), m, tip], lerp(0.036, 0.02, t), 0.003, 14, 8));
+    if (l > 0.4) { const q = m.clone().lerp(tip, 0.25); list.push(horn([q, q.clone().add(V(0.02, 0.07, 0.05)), q.clone().add(V(0.03, 0.17, 0.06))], 0.014, 0.002, 8, 6)); }
+  }
+  return mergeGeometries(list);
+}
+
 // --- Giants ------------------------------------------------------------------------------
-// Builds a lofted body from a section function; used for the drivable giants and the distant ones
-function loft(section, s0, s1, ds, xOf, zOf, detail) {
-  const RAD = detail, rows = Math.ceil((s1 - s0) / ds), P = [], L = [], T = [], I = [];
+// Where the skin of a giant is for one spot around its body. Everything that grows on it (moss, eyes)
+// asks the same function, so it stays attached. `shade` is how deep in a fold the spot sits.
+const bump = (x, m, w) => Math.exp(-(((x - m) / w) ** 2));
+export const EYE_K = 0.6, EYE_DROP = 9.2, EYE_R = 2.75;
+const foldDepth = (k) => 6.3 + 0.7 * smooth(-0.2, 0.05, k) + 6.5 * smooth(0.04, 0.5, k);          // metres below mid-body
+function skin(out, b, s, a, eye) {
+  const k = b.k, c = Math.cos(a), n = Math.sin(a), size = clamp(b.rx / 9);
+  let x = b.rx * superCos(c), y, down = 0, push, fwd = 0, shade = 0;
+  if (n >= 0) y = b.top - b.ry + b.ry * superCos(n);
+  else {
+    // the throat hangs straight down behind the head, then the jaw carries it forward to the chin
+    const jaw = k > -0.04 ? smooth(-0.04, 0.12, k) * lerp(0.98, 1.16, smooth(0.13, 0.5, k)) * (1 - smooth(0.9, 1, k)) : 0;
+    down = -b.ry * n * (1.05 + jaw * 1.75); y = b.top - b.ry - down; x *= 1 - 0.2 * n * n * (k > 0 ? 1 : 0.5);
+  }
+  const off = 1 - smooth(8.4, 5.6, Math.abs(x)) * (n > 0 ? 1 : 0);
+  push = (fbm(a * 1.6 + 9, s / 26, 2) * 0.9 + ridged(a * 1.5, s / 31, 2) * 0.25 - 0.15) * off * size;
+  if (eye) {
+    // one great fold: the neck and cheek overlap the throat, which sits back in their shadow
+    if (n < 0.1) {
+      const D = down - foldDepth(k) - 1.1 * noise2(s / 15, 5.5), f = lerp(0.5, 1, smooth(-0.8, -0.2, k)) * (1 - smooth(0.40, 0.58, k)) * size;
+      push += f * (1.2 * bump(D, -2.4, 1.7) - 3.5 * bump(D, 0.4, 1.0) + 1.0 * bump(D, 2.5, 0.8) - 2.9 * smooth(3.2, 6, D) * (1 - 0.55 * smooth(13, 25, D)));
+      shade = f * Math.min(1, bump(D, 0.5, 1.15) + 0.5 * smooth(3, 6.5, D));
+      // a second, shallower crease under the cheek that runs on towards the chin
+      const D2 = down - 9 - 5 * smooth(0.45, 0.85, k) - noise2(s / 9, 2.2), f2 = smooth(0.46, 0.6, k) * (1 - smooth(0.84, 0.95, k));
+      push += f2 * (0.9 * bump(D2, -1.9, 1.3) - 1.5 * bump(D2, 0.2, 0.7) + 0.5 * bump(D2, 1.7, 0.9)); shade = Math.max(shade, f2 * 0.7 * bump(D2, 0.2, 0.8));
+    }
+    if (k > 0.02) {
+      const head = smooth(0.02, 0.3, k) * off;
+      push += head * (0.75 * noise2(y / 3.4 + 7, s / 3.6) + 0.35 * noise2(y / 1.7, s / 1.8 + 4)) * size;                // knuckled hide
+      push += 3.0 * bump(k, 0.62, 0.08) * bump(n, 0.7, 0.24) * off;                                                      // brow ridge
+      fwd = (4.4 * bump(k, 0.672, 0.045) - 1.7 * bump(k, 0.775, 0.035)) * smooth(0.25, 0.75, n);                          // it hooks out over the snout
+      push -= 0.9 * bump(k, 0.93, 0.022) * bump(n, 0.3, 0.18);                                                            // nostril
+      // eye socket: a raised rim of skin around a hole
+      const ey = (y - eye.y) / EYE_R, ez = (s - eye.s) / (EYE_R * 0.78) + ey * 0.16, r = Math.hypot(ey, ez);
+      if (r < 2.4 && n < 0.75) { push += 1.25 * bump(r, 1.42, 0.3) - 3.4 * (1 - smooth(0.86, 1.2, r)); shade = Math.max(shade, 1 - smooth(0.95, 1.32, r)); }
+    }
+  } else if (k > 0.05) push += 3.2 * bump(k, 0.62, 0.085) * bump(n, 0.66, 0.2) * off - 1.8 * bump(k, 0.665, 0.07) * bump(n, 0.05, 0.3);
+  out.x = x + push * c; out.y = y + push * n * (n > 0 ? 0.6 : 1); out.fwd = fwd; out.lat = x; out.shade = n > 0 && shade < 0.02 ? 0 : shade; out.top = n > 0;
+  return out;
+}
+const eyeSpot = (h) => { const s = lerp(h.launch, h.snout, EYE_K); return { s, y: beastSection(h, s).top - EYE_DROP }; };
+
+// Lofts a body from a section function; used for the drivable giants and the distant ones
+function loft(section, stops, xOf, zOf, RAD, eye) {
+  const P = [], L = [], T = [], I = [], o = {}, rows = stops.length - 1, ring = [];
+  // more columns down the sides, where the folds and the eye are
+  for (let j = 0; j <= RAD; j++) { const t = (j / RAD) * 4, quarter = Math.min(3, t | 0), f = t - quarter; ring.push(Math.PI / 2 * (1 + quarter + (!eye ? f : quarter === 1 ? Math.pow(f, 1.4) : quarter === 2 ? 1 - Math.pow(1 - f, 1.4) : f))); }
   for (let i = 0; i <= rows; i++) {
-    const s = Math.min(s0 + i * ds, s1), b = section(s), k = b.k, cx = xOf(s);
+    const s = stops[i], b = section(s), cx = xOf(s), z = zOf(s);
     for (let j = 0; j <= RAD; j++) {
-      const a = (j / RAD) * Math.PI * 2 + Math.PI / 2, c = Math.cos(a), n = Math.sin(a);
-      let x = b.rx * superCos(c), y;
-      if (n >= 0) y = b.top - b.ry + b.ry * superCos(n);
-      else {
-        // belly is rounder and deeper; the head gets a jaw that juts below the brow
-        const jaw = k > 0 ? smooth(0.04, 0.42, k) * (1 - smooth(0.92, 1, k)) : 0;
-        y = b.top - b.ry + b.ry * n * (1.05 + jaw * 1.75); x *= 1 - 0.2 * n * n * (k > 0 ? 1 : 0.5);
-      }
-      const side = Math.abs(x) / Math.max(b.rx, 0.1), off = 1 - smooth(8.4, 5.6, Math.abs(x)) * (n > 0 ? 1 : 0);
-      let push = (fbm(a * 1.6 + 9, s / 26, 2) * 0.9 + ridged(a * 1.5, s / 31, 2) * 0.25 - 0.15) * off * clamp(b.rx / 9);
-      { const f = -0.12 + 0.34 * noise2(s / 26, 5.5) - 0.3 * clamp(k + 0.2), g2 = -0.62 + 0.3 * noise2(s / 19, 9.1);      // long folds of skin down the neck and jowl
-        const d1 = (n - f) / 0.075, d2 = (n - g2) / 0.08, w = clamp(b.rx / 9) * (1 - smooth(0.45, 0.7, k)); push += w * (1.5 * Math.exp(-(d1 - 1.9) * (d1 - 1.9) * 0.5) - 1.9 * Math.exp(-d1 * d1) + 0.9 * Math.exp(-(d2 - 1.9) * (d2 - 1.9) * 0.5) - 1.2 * Math.exp(-d2 * d2)); }
-      if (k > 0.05 && k < 0.98) {
-        push += 3.4 * Math.exp(-Math.pow((k - 0.62) / 0.085, 2) - Math.pow((n - 0.66) / 0.2, 2)) * off;       // brow ridge
-        push -= 3.0 * Math.exp(-Math.pow((k - 0.665) / 0.07, 2) - Math.pow((n - 0.05) / 0.3, 2));             // eye socket
-        push -= 1.0 * Math.exp(-Math.pow((n + 0.62) / 0.06, 2)) * smooth(0.5, 0.64, k) * clamp(b.rx / 6);        // mouth line
-        push -= 0.9 * Math.exp(-Math.pow((k - 0.93) / 0.022, 2) - Math.pow((n - 0.3) / 0.18, 2));               // nostril
-        push += 1.0 * Math.exp(-Math.pow((k - 0.3) / 0.12, 2) - Math.pow((n + 0.1) / 0.4, 2));                   // cheek
-      }
-      P.push(cx + x + push * c, y + push * n * (n > 0 ? 0.6 : 1), zOf(s)); L.push(x); T.push(n > 0 ? 1 : 0);
-      if (i < rows && j < RAD) { const o = i * (RAD + 1) + j; I.push(o, o + RAD + 1, o + 1, o + 1, o + RAD + 1, o + RAD + 2); }
+      skin(o, b, s, ring[j], eye); P.push(cx + o.x, o.y, z - o.fwd); L.push(o.lat); T.push(o.shade > 0 ? -o.shade : o.top ? 1 - (eye ? smooth(0.56, 0.68, b.k) : 0) : 0);
+      if (i < rows && j < RAD) { const v = i * (RAD + 1) + j; I.push(v, v + RAD + 1, v + 1, v + 1, v + RAD + 1, v + RAD + 2); }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aLat', new THREE.Float32BufferAttribute(L, 1)); g.setAttribute('aTop', new THREE.Float32BufferAttribute(T, 1));
   g.setIndex(I); g.computeVertexNormals();
-  // weld the seam under the belly
+  // weld the seam along the back
   const n = g.attributes.normal; for (let i = 0; i <= rows; i++) { const a = i * (RAD + 1), b = a + RAD; const x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1; n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l); }
   return g;
 }
+const even = (a, b, d) => { const n = Math.ceil((b - a) / d); return Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n); };
 
 export class World {
   constructor(scene, mats) {
@@ -149,7 +184,8 @@ export class World {
     this.treeHi = [1, 2, 3].map((s) => conifer(34, 8, 2, s)); this.treeMid = conifer(26, 6, 1, 6, 1.1); this.treeLo = conifer(12, 5, 1, 4, 1.35); this.treeFar = conifer(8, 4, 1, 4, 1.9); this.pebbles = [rockShape(4, 0.7, 1), rockShape(6, 0.8, 1)];
     this.rocks = [rockShape(1, 0.82), rockShape(2, 0.95), rockShape(3, 0.74)]; this.spires = [spireShape(1), spireShape(5), spireShape(8)];
     this.grass = grassClump(3); this.antler = antlerShape(2); this.horn = hornShape();
-    this.antlerL = this.antler.clone().scale(-1, 1, 1); { const ix = this.antlerL.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } }
+    const mirror = (g) => { const m = g.clone().scale(-1, 1, 1), ix = m.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } return m; };
+    this.antlerL = mirror(this.antler); this.brow = browAntler(4); this.browL = mirror(this.brow);
     this.distant = this.makeDistantGiant();
     this.lats = [];                                       // fine columns near the road, coarse on the flanks
     for (let a = 0; a < 6; a += 0.55) this.lats.push(a); for (let a = 6, d = 0.8; a < 150; a += d, d *= 1.085) this.lats.push(a);
@@ -234,30 +270,43 @@ export class World {
   buildGiant(h) {
     const group = new THREE.Group(), M = this.M, r = rng(h.i * 13 + 5), z0 = -h.launch; group.position.z = z0;
     const local = (s) => -(s - h.launch);
-    const body = new THREE.Mesh(loft((s) => beastSection(h, clamp(s, beastStart(h), h.snout)), beastStart(h), h.snout, 0.9, roadX, local, 84), M.hide); body.castShadow = body.receiveShadow = true; group.add(body);
+    // coarse rows down the neck, fine ones over the head, finest around the eye
+    const eyeAt = eyeSpot(h), q = LITE ? 1.7 : 1, back = h.launch - 34, sect = (s) => beastSection(h, clamp(s, beastStart(h), h.snout));
+    const stops = [...even(beastStart(h), back, 1.5 * q), ...even(back, eyeAt.s - 4.5, 0.75 * q).slice(1), ...even(eyeAt.s - 4.5, eyeAt.s + 9, 0.42 * q).slice(1), ...even(eyeAt.s + 9, h.snout, 0.7 * q).slice(1)];
+    const body = new THREE.Mesh(loft(sect, stops, roadX, local, LITE ? 88 : 152, eyeAt), M.hide); body.castShadow = body.receiveShadow = true; group.add(body);
     const cx = roadX(h.launch);
-    // antlers: a great pair framing the crest, a smaller pair swept back from the brow
-    const antler = (side, s, lat, drop, size, rx, ry, rz) => { const m = new THREE.Mesh(side > 0 ? this.antler : this.antlerL, M.antler); m.position.set(roadX(s) + side * lat, beastHeight(s, lat * 0.9) - drop, local(s)); m.rotation.set(rx, side * ry, side * rz); m.scale.setScalar(size); m.castShadow = m.receiveShadow = true; group.add(m); };
-    for (const side of [-1, 1]) { antler(side, h.launch - 9, 9.4, 0.8, 35, -0.18, 0.1, -0.16); antler(side, h.launch + 17, 9.4, 1.0, 21, -0.7, 0.5, -0.5); }
+    // antlers: a great pair framing the crest, a second pair reaching forward from the brow
+    const antler = (side, s, lat, drop, size, rx, ry, rz, R = this.antler, L = this.antlerL) => { const m = new THREE.Mesh(side > 0 ? R : L, M.antler); m.position.set(roadX(s) + side * lat, beastHeight(s, lat * 0.9) - drop, local(s)); m.rotation.set(rx, side * ry, side * rz); m.scale.setScalar(size); m.castShadow = m.receiveShadow = true; group.add(m); };
+    for (const side of [-1, 1]) { antler(side, h.launch - 9, 9.4, 0.8, 35, -0.18, 0.1, -0.16); antler(side, h.launch + 19, 9.2, 0.7, 20, -0.34, -0.3, 0, this.brow, this.browL); }
     // spikes along both edges of the neck
     const sp = []; for (let s = h.climb + 6; s < h.launch - 14; s += 9.5) for (const side of [-1, 1]) { const b = beastSection(h, s), lat = side * b.rx * (0.78 + r() * 0.08); sp.push([roadX(s) + lat, beastHeight(s, lat) - 0.5, local(s) + r() * 2, 0.55 + r() * 0.45, 4.5 + r() * 5.5, side]); }
     const spikes = this.inst(this.horn, M.antler, sp.length); sp.forEach((t, i) => set(spikes, i, t[0], t[1], t[2], 0.25 + r() * 0.25, (t[5] > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.9, -0.12 - r() * 0.3, t[4], t[4], t[4])); spikes.computeBoundingSphere(); group.add(spikes);
     // loose stones on the dirt of the neck
     const st = this.inst(this.rocks[0], M.rock, 90); for (let i = 0; i < 90; i++) { const s = lerp(h.climb + 4, h.launch + 6, r()), lat = (r() < 0.5 ? -1 : 1) * (3 + r() * 6.4), z = 0.08 + Math.pow(r(), 4) * 0.62; set(st, i, roadX(s) + lat, beastHeight(s, lat) + z * 0.1, local(s), 0.5, r() * 6, 0, z, z, z); } st.computeBoundingSphere(); group.add(st);
-    // hanging moss
-    const P = [], C = [], W = [], N = [];
-    for (let i = 0; i < 5200; i++) {
-      const s = lerp(h.climb + 42, h.launch + 22, Math.pow(r(), 0.8)), b = beastSection(h, s), side = r() < 0.5 ? -1 : 1, a = -r() * 1.25 - 0.08;
-      const x = roadX(s) + side * b.rx * superCos(Math.cos(a)) * (1 - 0.1 * Math.sin(a) ** 2), y = b.top - b.ry + b.ry * Math.sin(a) * 1.02 + 0.5, z = local(s), len = 2 + Math.pow(r(), 1.9) * 13, w = 0.035 + r() * 0.085, g = r();
-      const az = r() * 3.14, dx = Math.cos(az) * w, dz = Math.sin(az) * w;
-      P.push(x - dx, y, z - dz, x + dx, y, z + dz, x, y - len, z); W.push(0, 0, 1);
-      for (let k = 0; k < 3; k++) { N.push(side * 0.8, 0.45, 0.3); const v = k === 2 ? 1.25 : 0.7; C.push(lerp(0.045, 0.125, g) * v, lerp(0.042, 0.10, g) * v, lerp(0.012, 0.028, g) * v); }
+    // hanging moss: ragged clumps along the lip of the fold and under the belly, a few tufts on the face
+    const P = [], C = [], W = [], N = [], o = {};
+    const strand = (x, y, z, len, w, side, g) => {                                                    // a ribbon that narrows to a point
+      const az = (r() - 0.5) * 1.5, dx = Math.sin(az) * w, dz = Math.cos(az) * w, bx = (r() - 0.5) * 0.35, m = len * 0.55;
+      const v = [[x - dx, y, z - dz, 0], [x + dx, y, z + dz, 0], [x - dx * 0.75 + bx, y - m, z - dz * 0.75, 0.45], [x + dx * 0.75 + bx, y - m, z + dz * 0.75, 0.45], [x + bx * 0.6, y - len, z, 1]];
+      for (const i of [0, 1, 2, 1, 3, 2, 2, 3, 4]) { const [a, b, c, t] = v[i], k = lerp(0.5, 1.2, t); P.push(a, b, c); W.push(t); N.push(side * 0.86, 0.36, 0.36); C.push(lerp(0.040, 0.120, g) * k, lerp(0.042, 0.123, g) * k, lerp(0.017, 0.048, g) * k); }
+    };
+    const clump = (s, side, depth, n, long, spread) => {
+      const k = (s - h.launch) / (h.snout - h.launch), b = sect(s), drop = (a) => -b.ry * Math.sin(a) * (1.05 + 1.75 * (k > -0.04 ? smooth(-0.04, 0.12, k) * lerp(0.98, 1.16, smooth(0.13, 0.5, k)) : 0));
+      let lo = 0, hi = -Math.PI / 2; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (drop(m) < depth) lo = m; else hi = m; }
+      const ang = side > 0 ? lo : Math.PI - lo, tone = r();
+      for (let i = 0; i < n; i++) { const u = clamp(s + (r() + r() - 1) * spread, beastStart(h), h.snout), at = skin(o, sect(u), u, ang + (r() - 0.5) * 0.05, eyeAt); strand(roadX(u) + at.x + side * 0.05, at.y + 0.35, local(u) - at.fwd, long * (0.2 + r() * 0.95), 0.035 + r() * r() * 0.12, side, clamp(tone * 0.7 + r() * 0.4)); }
+    };
+    const many = LITE ? 0.4 : 1;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 170 * many; i++) { const k = lerp(-1.15, 0.46, Math.pow(r(), 0.72)), s = lerp(h.launch, h.snout, k); clump(s, side, foldDepth(k) + 2.3 + 1.1 * noise2(s / 15, 5.5), 3 + r() * r() * 11, lerp(3.5, 17, r() * r()) * (1 - 0.6 * smooth(0.2, 0.46, k)) * lerp(0.55, 1, smooth(-1, -0.1, k)), 0.75); }
+      for (let i = 0; i < 90 * many; i++) { const k = lerp(-1.3, 0.62, r()), s = lerp(h.launch, h.snout, k); clump(s, side, k < 0 ? 8.2 : 18 + r() * 12, 5 + r() * 7, 2.5 + r() * 7, 0.8); }
+      for (let i = 0; i < 34 * many; i++) { const k = lerp(0.2, 0.9, r()), s = lerp(h.launch, h.snout, k), d = 4 + r() * 16; if (Math.abs(s - eyeAt.s) < 5 && d < 7) continue; clump(s, side, d, 3 + r() * 4, 1.2 + r() * 2.4, 0.5); }
     }
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); mg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); mg.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); mg.setAttribute('aSway', new THREE.Float32BufferAttribute(W, 1));
     const moss = new THREE.Mesh(mg, M.moss); moss.castShadow = true; moss.receiveShadow = true; group.add(moss);
-    // eyes
-    const eye = eyeMaterial(), es = lerp(h.launch, h.snout, 0.665), eb = beastSection(h, es);
-    for (const side of [-1, 1]) { const m = new THREE.Mesh(new THREE.SphereGeometry(2.5, 48, 32), eye); m.position.set(roadX(es) + side * (eb.rx - 3.0), eb.top - eb.ry * 0.95, local(es)); m.rotation.y = side * -0.18; group.add(m); }
+    // eyes, sunk into their sockets
+    const eye = eyeMaterial(), eb = sect(eyeAt.s);
+    for (const side of [-1, 1]) { const m = new THREE.Mesh(new THREE.SphereGeometry(EYE_R * 1.16, 48, 32), eye); m.position.set(roadX(eyeAt.s) + side * (eb.rx - EYE_R * 0.98), eyeAt.y, local(eyeAt.s)); m.rotation.y = side > 0 ? 0 : Math.PI; group.add(m); }
     // spires waiting under the road
     const spires = h.spires.map((p, i) => { const m = new THREE.Mesh(this.spires[i % 3], M.rock); p.x = roadX(p.s) + p.lat; p.y = ridgeHeight(p.s, p.lat); m.position.set(p.x, p.y - p.h - 6, local(p.s)); m.rotation.set(0, p.lat > 0 ? 0.3 : Math.PI - 0.3, 0); m.scale.set(p.r, p.h, p.r); m.castShadow = m.receiveShadow = true; m.visible = false; group.add(m); return m; });
     // pickups
@@ -271,7 +320,7 @@ export class World {
   makeDistantGiant() {
     const curve = (t) => ({ y: 30 * Math.sin(Math.PI * clamp(t * 1.12)) * (1 - t * 0.1) - 8 + (t > 0.72 ? -(t - 0.72) * 30 : 0) });
     const section = (s) => { const t = s / 100, k = (t - 0.62) / 0.38, tip = clamp((k - 0.8) / 0.2), rd = Math.sqrt(Math.max(0.0005, 1 - tip * tip)); return { top: curve(t).y + 6, k, rx: (k > 0 ? lerp(6.5, 8, smooth(0, 0.5, k)) - 3 * smooth(0.6, 1, k) : lerp(10, 6.5, smooth(0, 0.6, t))) * rd, ry: (k > 0 ? lerp(5.5, 6.4, smooth(0, 0.5, k)) - 3 * smooth(0.6, 1, k) : lerp(8, 5.5, smooth(0, 0.6, t))) * rd }; };
-    const g = loft(section, 0, 100, 2.5, () => 0, (s) => -s, 36); fill(g, 'aTop', 0); g.translate(0, 0, 60);
+    const g = loft(section, even(0, 100, 2.5), () => 0, (s) => -s, 36); fill(g, 'aTop', 0); g.translate(0, 0, 60);
     const horns = []; for (const side of [-1, 1]) for (const [z, y, size, rx] of [[-6, 24, 24, -0.5], [4, 27, 15, -0.2]]) { const a = (side > 0 ? this.antler : this.antlerL).clone(); a.scale(size, size, size); a.rotateX(rx); a.translate(side * 4.5, y, z); horns.push(a); }
     return { body: g, horns: mergeGeometries(horns) };
   }
@@ -319,7 +368,7 @@ export class World {
 
   drop(g) {
     this.scene.remove(g);
-    const keep = new Set([...this.treeHi, this.treeMid, this.treeLo, ...this.rocks, ...this.pebbles, ...this.spires, this.grass, this.antler, this.antlerL, this.distant.body, this.distant.horns]);
+    const keep = new Set([...this.treeHi, this.treeMid, this.treeLo, ...this.rocks, ...this.pebbles, ...this.spires, this.grass, this.antler, this.antlerL, this.brow, this.browL, this.horn, this.treeFar, this.distant.body, this.distant.horns]);
     g.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !keep.has(o.geometry)) o.geometry.dispose(); });
   }
 
